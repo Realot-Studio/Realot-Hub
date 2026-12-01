@@ -34,23 +34,11 @@ POST /api/v1/build?name=<url-encoded-game-title>
 with the ZIP as the request body and the headers documented in
 `project/editor/export/ANDROID_EXPORT_CONTRACT.md`.
 
-For a different build server, use **Export → Android APK → Use a different
-server** and enter the URL and key supplied by that server's owner. Never put
-the permanent service key in this static client package.
-
-The client package does not contain Android SDK files, Gradle files, Java
-build scripts, or a local APK builder. The APK server is only needed while
-creating the APK; the finished APK runs independently. This distribution is
-preconfigured for the APK service, so users only need to click **Export
-APK**; there is no custom-server or credential setup in the editor.
 
 ## Documentation and safety
 
 - Engine documentation: https://realot-studio-documentation.pages.dev/ (linked from the hub's Learn tab).
-- `SECURITY.md` — **read before sharing projects:** game scripts are not sandboxed; set up a separate play origin.
-- `file-association/` — how to get the Realot icon on `.realot` project files.
-- `tests/e2e-play-origin.py` — browser test for the Play window and its origin isolation.
-- `THIRD_PARTY_LICENSES.md` — licenses for bundled libraries. Exported games include their own copy.
+  
 
 ## Folder map
 
@@ -62,21 +50,12 @@ APK**; there is no custom-server or credential setup in the editor.
 - `css/`, `icons/`, and `js/` — the engine hub client
 - `sw.js` and `offline-manifest.json` — offline PWA support
 
-## What is intentionally not included
-
-This client distribution excludes the local Android SDK/Gradle tooling,
-server-side APK builder, Node server, tests and verification utilities,
-Replit configuration, Replit task/skill files, caches, workspace secrets, Git
-metadata, temporary archives, and deployment-only server configuration.
 
 ## AI bridge (let any MCP-capable AI edit your project)
 Press **AI** in the editor toolbar and follow the four steps (no terminal needed).
 Details and safety notes: `relay/README.md`.
 
 
-## Object pooling
-
-See the engine documentation site: https://realot-studio-documentation.pages.dev/
 
 ## License
 
