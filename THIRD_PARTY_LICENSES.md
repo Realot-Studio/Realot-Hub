@@ -22,7 +22,7 @@ I could not fetch these from upstream while preparing this file, so copy
 the exact text yourself:
 
 1. **UPNG.js**
-2. ```
+ ```
    MIT License
 
 Copyright (c) 2017 Photopea
