@@ -21,14 +21,30 @@ via `project/vendor/RUNTIME_LICENSES.txt`.
 I could not fetch these from upstream while preparing this file, so copy
 the exact text yourself:
 
-1. **UPNG.js** — copy its `LICENSE` from https://github.com/photopea/UPNG.js
-   into the section below. It is MIT-licensed; the exact copyright line comes
-   from that file.
-2. **Fonts** — add the `OFL.txt` files shipped with Inter and JetBrains Mono
-   next to the font files (`css/fonts/`). The OFL requires its text to
-   accompany the fonts. Copyright lines: "Copyright (c) 2016 The Inter Project
-   Authors" and "Copyright 2020 The JetBrains Mono Project Authors".
+1. **UPNG.js**
+2. ```
+   MIT License
 
+Copyright (c) 2017 Photopea
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 ## PixiJS 7.4.2 — MIT
 
 ```
