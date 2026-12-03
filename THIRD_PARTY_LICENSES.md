@@ -16,11 +16,6 @@ via `project/vendor/RUNTIME_LICENSES.txt`.
 | Lucide | 1.35.0 | hub UI | ISC |
 | Inter, JetBrains Mono | bundled files | hub and editor UI | SIL OFL 1.1 |
 
-## Before you publish: two items to finish
-
-I could not fetch these from upstream while preparing this file, so copy
-the exact text yourself:
-
 1. **UPNG.js**
  ```
    MIT License
