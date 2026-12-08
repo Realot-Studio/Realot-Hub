@@ -109,7 +109,7 @@ export function endAndroidBuild() {
  */
 export function installAndroidBuildLeaveGuard() {
   const WARNING =
-    "An Android build is still running on the server.\n\n" +
+    "A cloud build (APK / Linux) is still running.\n\n" +
     "If you restart or leave the editor now, the build will be STOPPED and you will have to export again.\n\n" +
     "Press OK to stop the build and continue, or Cancel to keep waiting.";
 

@@ -1,3 +1,8 @@
+> **Update (Dec 2026):** the build service is now a Cloudflare Worker that runs the build on GitHub Actions
+> (see the `cloudflare-worker` and `github-build-repo` packages). The API below is unchanged. New: an optional
+> `target=linux` query parameter on `POST /api/v1/build` produces a Linux AppImage instead of an APK.
+> The old hosted server and its API key no longer exist.
+
 # Realot Web Export → Android APK contract
 
 Realot HTML5 and PWA exports are standalone ZIP packages. The APK build path must consume that ZIP directly; it must not reconstruct the game from editor-only project data.

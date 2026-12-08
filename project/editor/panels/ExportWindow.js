@@ -44,8 +44,15 @@ export const FORMATS = [
     comingSoon: false,
   },
   {
+    id: "linux",
+    label: "Linux (AppImage)",
+    iconName: "monitor",
+    description: "One AppImage file that runs on most Linux desktops \u2014 built in the cloud, nothing to install to make it.",
+    comingSoon: false,
+  },
+  {
     id: "desktop",
-    label: "Desktop (Windows/Mac/Linux)",
+    label: "Windows / macOS",
     iconName: "box",
     description: "Standalone desktop app.",
     comingSoon: true,
@@ -54,7 +61,7 @@ export const FORMATS = [
     id: "android",
     label: "Android APK",
     iconName: "download",
-    description: "One debug-signed APK built on the server — no Android Studio or local build required.",
+    description: "One APK built in the cloud \u2014 no Android Studio or local build required.",
     comingSoon: false,
   },
 ];
@@ -178,7 +185,7 @@ function renderFormatPicker() {
     "More formats will show up here as they\u2019re added." +
     "</div>" +
     FORMATS.map((fmt) => {
-      if (fmt.id === "android") {
+      if (fmt.id === "android" || fmt.id === "linux") {
         return renderCard(fmt, editorState.androidServerStatus);
       }
       return renderCard(fmt, null);
@@ -188,15 +195,15 @@ function renderFormatPicker() {
 
 function renderServerBadge(status) {
   if (status === "checking") {
-    return '<span style="font-size:9px;color:#8a93a0;background:#262c3a;border-radius:3px;padding:1px 6px;">Checking server\u2026</span>';
+    return '<span style="font-size:9px;color:#8a93a0;background:#262c3a;border-radius:3px;padding:1px 6px;">Checking service\u2026</span>';
   }
   if (status === "awake") {
-    return '<span style="font-size:9px;color:#7ee787;background:#16281f;border-radius:3px;padding:1px 6px;">\u25cf Server awake</span>';
+    return '<span style="font-size:9px;color:#7ee787;background:#16281f;border-radius:3px;padding:1px 6px;">\u25cf Service ready</span>';
   }
   if (status === "asleep") {
     return '<span style="font-size:9px;color:#f0b849;background:#2e2515;border-radius:3px;padding:1px 6px;" ' +
-      'title="Free-tier hosts sleep after inactivity. Building will wake it, but the first request may take a while or time out — try again if it does.">' +
-      "\u25cf Server may be asleep</span>";
+      'title="The build service did not answer. Check APK_SERVICE_URL and that the Cloudflare Worker is deployed.">' +
+      "\u25cf Service not reachable</span>";
   }
   return "";
 }
@@ -205,7 +212,7 @@ function renderQuotaNote() {
   const q = getApkExportQuota();
   const color = q.remaining > 0 ? "#8a93a0" : "#f0b849";
   return '<div style="font-size:10px;color:' + color + ';margin-top:3px;">' +
-    q.remaining + " of " + q.limit + " APK exports left (resets on a rolling " + q.windowDays + "-day window)" + "</div>";
+    q.remaining + " of " + q.limit + " APK/Linux exports left (resets on a rolling " + q.windowDays + "-day window)" + "</div>";
 }
 
 function renderCard(fmt, serverStatus) {
@@ -232,7 +239,7 @@ function renderCard(fmt, serverStatus) {
     (serverStatus ? renderServerBadge(serverStatus) : "") +
     "</div>" +
     '<div style="font-size:10.5px;color:#9aa4b2;margin-top:3px;line-height:1.4;">' + escAttr(fmt.description) + "</div>" +
-    (fmt.id === "android" ? renderQuotaNote() : "") +
+    ((fmt.id === "android" || fmt.id === "linux") ? renderQuotaNote() : "") +
     "</div>" +
 
     "</button>"
@@ -247,11 +254,11 @@ function renderProgress(status) {
     '<span style="font-size:12px;color:#c8d0de;">Building export\u2026</span>' +
     "</div>" +
     '<div style="font-size:11px;color:#8a93a0;">' + escAttr(status.message || "") + "</div>" +
-    // Only Android builds can be cancelled — they run on a remote server
-    // that may be busy for minutes; HTML5/PWA exports finish locally.
+    // Only cloud builds (APK / Linux) can be cancelled — they run on GitHub
+    // and may take a few minutes; HTML5/PWA exports finish locally.
     (isAndroidBuildActive()
       ? '<div style="font-size:10.5px;color:#e0c878;margin-top:10px;line-height:1.5;">' +
-        "The APK is being built on the server. Don\u2019t restart or leave the editor until it finishes \u2014 or cancel it here." +
+        "Your game is being built in the cloud (usually 2\u20136 minutes). Don\u2019t restart or leave the editor until it finishes \u2014 or cancel it here." +
         "</div>" +
         '<button type="button" data-action="cancel-android-build" style="margin-top:12px;background:#4a2326;border:1px solid #8a3a40;color:#ffd7da;border-radius:5px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;width:100%;">Cancel build</button>'
       : "") +
@@ -263,6 +270,8 @@ function renderProgress(status) {
 function renderResult(status) {
   const stats = status.stats || {};
   const isAndroid = stats.format === "android";
+  const isLinux = stats.format === "linux";
+  const isNative = isAndroid || isLinux;
   const savedPct =
     stats.bytesBefore > 0 ? Math.round((1 - stats.bytesAfter / stats.bytesBefore) * 100) : 0;
   const skippedNote =
@@ -275,24 +284,27 @@ function renderResult(status) {
     '<div style="padding:8px 4px;">' +
     '<div style="display:flex;align-items:center;gap:8px;color:#4ade80;margin-bottom:10px;">' +
     icon("info", 16) +
-    '<span style="font-size:12px;font-weight:600;">' + (isAndroid ? "APK ready \u2014 download started" : "Export ready \u2014 download started") + "</span>" +
+    '<span style="font-size:12px;font-weight:600;">' + (isAndroid ? "APK ready \u2014 download started" : isLinux ? "AppImage ready \u2014 download started" : "Export ready \u2014 download started") + "</span>" +
     "</div>" +
     '<div style="font-size:11px;color:#c8d0de;line-height:1.7;">' +
     (isAndroid
-      ? "A debug-signed Android APK was built. Install it directly on an Android device."
+      ? "Your Android APK was built. Copy it to an Android device and open it to install (allow installs from this source if asked)."
+      : isLinux
+      ? "Your Linux AppImage was built. Make it executable (right-click \u2192 Properties \u2192 Allow executing, or <code style=\"background:#1a1710;padding:1px 4px;border-radius:3px;\">chmod +x</code>) and double-click it. If it won\u2019t start, install <code style=\"background:#1a1710;padding:1px 4px;border-radius:3px;\">libfuse2</code>."
       : stats.spriteCount + " image(s), " + stats.audioCount + " audio clip(s) bundled.") +
     (stats.bytesBefore ? "<br/>Assets shrunk by ~" + savedPct + "% (" + formatBytes(stats.bytesBefore) + " \u2192 " + formatBytes(stats.bytesAfter) + ")." : "") +
     "</div>" +
     skippedNote +
-    (isAndroid ? "" : (
+    (isNative ? "" : (
       '<div style="margin-top:10px;padding:8px 10px;background:#2a2410;border:1px solid #5a4a1a;border-radius:5px;font-size:10.5px;color:#e0c878;line-height:1.5;">' +
       icon("alerttriangle", 12) + " " +
       "Don't just double-click index.html \u2014 opening it directly from your files (file://) will show a blank or broken page in every browser, since the game's own module scripts and asset requests need a real http:// server to load. " +
       "Either upload this whole folder to a static host (itch.io, GitHub Pages, Cloudflare Pages, Netlify all work), or run a local server on it first (e.g. <code style=\"background:#1a1710;padding:1px 4px;border-radius:3px;\">npx serve .</code> from inside the folder) and open the http://localhost address it gives you." +
       "</div>"
     )) +
-    (isAndroid ? "" : (editorState.lastWebExport && getActiveAndroidServer()
-      ? '<button type="button" data-action="build-apk-from-last-export" style="margin-top:10px;background:#245b45;border:1px solid #3d8a67;color:#d7ffe9;border-radius:5px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;width:100%;">Build APK from this ' + (editorState.lastWebExport.format === "pwa" ? "PWA" : "HTML5") + ' export</button>'
+    (isNative ? "" : (editorState.lastWebExport && getActiveAndroidServer()
+      ? '<button type="button" data-action="build-apk-from-last-export" data-target="android" style="margin-top:10px;background:#245b45;border:1px solid #3d8a67;color:#d7ffe9;border-radius:5px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;width:100%;">Build APK from this ' + (editorState.lastWebExport.format === "pwa" ? "PWA" : "HTML5") + ' export</button>' +
+        '<button type="button" data-action="build-apk-from-last-export" data-target="linux" style="margin-top:8px;background:#245b45;border:1px solid #3d8a67;color:#d7ffe9;border-radius:5px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;width:100%;">Build Linux AppImage from this ' + (editorState.lastWebExport.format === "pwa" ? "PWA" : "HTML5") + ' export</button>'
       : "")) +
     '<button type="button" data-action="export-window-reset" style="margin-top:14px;background:#2e3a50;border:1px solid #3a4560;color:#c8d0de;border-radius:5px;padding:6px 12px;font-size:11px;cursor:pointer;">Export another format</button>' +
     "</div>"

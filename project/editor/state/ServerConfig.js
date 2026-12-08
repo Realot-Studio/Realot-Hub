@@ -24,7 +24,7 @@ import { APK_SERVICE_URL, APK_API_KEY, APK_EXPORT_LIMIT, APK_EXPORT_WINDOW_DAYS 
 export { APK_SERVICE_URL };
 const BUILTIN_SERVER_ID = "apk-builder";
 // Shown in the UI and error messages. Deliberately generic: no server name.
-const BUILTIN_SERVER_LABEL = "Android build service";
+const BUILTIN_SERVER_LABEL = "Build service";
 
 export function normalizeServerUrl(raw) {
   return String(raw || "").trim().replace(/\/+$/, "");
@@ -158,9 +158,16 @@ export async function ensureAndroidServerKey(server, signal) {
 
 // Build service route. Sends the game title as a query param and the
 // zip as the raw POST body (Content-Type: application/zip).
-export function androidExportEndpoint(gameTitle, server) {
+export function androidExportEndpoint(gameTitle, server, target = "android") {
   const base = normalizeServerUrl(server.serverUrl);
-  return base + "/api/v1/build?name=" + encodeURIComponent(gameTitle);
+  const cleanTarget = target === "linux" ? "linux" : "android";
+  // "android" is the service's default, so the original URL shape is kept for it.
+  return base + "/api/v1/build?name=" + encodeURIComponent(gameTitle) + (cleanTarget === "linux" ? "&target=linux" : "");
+}
+
+/** True while APK_SERVICE_URL still holds the placeholder from the template. */
+export function isServiceUrlPlaceholder(serverUrl) {
+  return /YOUR-/i.test(String(serverUrl || ""));
 }
 
 /**
@@ -170,10 +177,10 @@ export function androidExportEndpoint(gameTitle, server) {
  * from editor-only data. That makes the web export the single source of
  * truth for the APK contents.
  */
-export async function uploadWebExportForAndroid(blob, gameTitle, format, server, signal) {
+export async function uploadWebExportForAndroid(blob, gameTitle, format, server, signal, target = "android") {
   if (!server || !server.serverUrl) throw new Error("No Android build server configured.");
   const cleanFormat = format === "pwa" ? "pwa" : "html";
-  const response = await fetch(androidExportEndpoint(gameTitle, server), {
+  const response = await fetch(androidExportEndpoint(gameTitle, server, target), {
     method: "POST",
     headers: androidExportHeaders(server, {
       // Only headers the build server's CORS allow-list accepts
@@ -186,7 +193,7 @@ export async function uploadWebExportForAndroid(blob, gameTitle, format, server,
     signal,
   });
   if (!response.ok) {
-    let message = "Android export server rejected the web export (" + response.status + ").";
+    let message = "The build service rejected the web export (" + response.status + ").";
     try {
       const data = await response.json();
       if (data && data.error) message = data.error;
@@ -196,8 +203,8 @@ export async function uploadWebExportForAndroid(blob, gameTitle, format, server,
   return response.json();
 }
 
-// Tell the build server we have the complete APK so it can delete its copy
-// right away (it otherwise keeps it for the retention window, ~30 min).
+// Tell the build service we have the complete file so it can delete its copy
+// right away (the service also sweeps leftovers on its own every 15 minutes).
 // Best-effort: failure is harmless, the server's own timer still cleans up.
 export function confirmAndroidDelivery(downloadUrl, server) {
   try {
@@ -224,17 +231,16 @@ export function androidExportHeaders(server, extra = {}) {
 // job.downloadUrl (or the top-level downloadUrl — same URL). This polls
 // statusUrl until the job finishes, then returns that URL.
 //
-// The Realot APK build server (see its src/routes/builds.ts /
-// src/lib/apk-builder.ts) uses exactly this closed set of job statuses —
-// confirmed directly from its source, not guessed: "queued" and
-// "building" are in-progress, "completed" and "failed" are terminal.
+// The build service (the Cloudflare Worker in the "cloudflare-worker" package)
+// uses exactly this closed set of job statuses: "queued" and "building" are
+// in-progress, "completed", "failed" and "cancelled" are terminal.
 const ANDROID_BUILD_DONE_STATUSES = new Set(["completed"]);
 const ANDROID_BUILD_FAILED_STATUSES = new Set(["failed"]);
 // Set by the server when a job was cancelled (by us via DELETE, or by its
 // own safety nets: per-job timeout / client-went-away detection).
 const ANDROID_BUILD_CANCELLED_STATUSES = new Set(["cancelled", "canceled"]);
 
-export async function pollAndroidBuildJob(jobTicket, server, { onProgress, intervalMs = 2500, timeoutMs = 10 * 60 * 1000, signal } = {}) {
+export async function pollAndroidBuildJob(jobTicket, server, { onProgress, intervalMs = 4000, timeoutMs = 25 * 60 * 1000, signal } = {}) {
   // Remember where to send a cancel request if this build gets cancelled.
   setAndroidBuildTicket(jobTicket);
 
@@ -258,14 +264,14 @@ export async function pollAndroidBuildJob(jobTicket, server, { onProgress, inter
     if (Date.now() - startedAt > timeoutMs) {
       // The caller cancels the server-side job when this throws, so a
       // timed-out build can't keep blocking the queue.
-      throw new Error("Android build timed out waiting for the server.");
+      throw new Error("The build timed out waiting for the build service.");
     }
 
     // Every status request doubles as a "the editor is still here"
     // heartbeat — a server that stops seeing them can drop the job.
     const res = await fetch(statusUrl, { headers: androidExportHeaders(server), signal });
     if (!res.ok) {
-      throw new Error("Lost track of the Android build job (" + res.status + ").");
+      throw new Error("Lost track of the build job (" + res.status + ").");
     }
     const data = await res.json();
     const job = data.job || data;
@@ -281,11 +287,11 @@ export async function pollAndroidBuildJob(jobTicket, server, { onProgress, inter
     }
     if (ANDROID_BUILD_FAILED_STATUSES.has(status)) {
       markAndroidJobFinished();
-      throw new Error(job.error || "Android build failed on the server.");
+      throw new Error(job.error || "The build failed.");
     }
     if (ANDROID_BUILD_CANCELLED_STATUSES.has(status)) {
       markAndroidJobFinished();
-      throw new Error(job.error || "The Android build was cancelled on the server.");
+      throw new Error(job.error || "The build was cancelled.");
     }
 
     await _abortableSleep(intervalMs, signal);
@@ -349,7 +355,7 @@ export async function checkAndroidServerAwake(server, timeoutMs = 12000) {
 
 
 // ---------------------------------------------------------------------------
-// APK export allowance: APK_EXPORT_LIMIT builds per rolling
+// Native export allowance (APK + Linux share it): APK_EXPORT_LIMIT builds per rolling
 // APK_EXPORT_WINDOW_DAYS days, tracked in this browser's localStorage.
 // A build only counts once the service has accepted it, and it is handed back
 // if that build then fails or is cancelled (the user got no APK).
@@ -390,7 +396,7 @@ export function apkExportQuotaMessage() {
   const q = getApkExportQuota();
   if (q.remaining > 0) return "";
   return (
-    "APK export limit reached: " + q.limit + " exports every " + q.windowDays + " days. " +
+    "Native export limit reached: " + q.limit + " APK/Linux exports every " + q.windowDays + " days. " +
     "You can export again on " + new Date(q.nextAvailableAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) + ". " +
     "HTML5 and PWA exports are not limited."
   );

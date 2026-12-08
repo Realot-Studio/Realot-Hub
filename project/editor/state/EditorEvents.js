@@ -26,7 +26,7 @@ async function showSaveFilePickerForProject(suggestedName) {
 import { getEngineSettings, setEngineSettings } from "./EngineSettings.js";
 import { beginAndroidBuild, cancelAndroidBuild, endAndroidBuild, isAndroidBuildActive, wasAndroidBuildCancelled } from "./AndroidBuildSession.js";
 import { PANEL_IDS, defaultPanelVisibility, savePanelVisibility } from "./PanelVisibility.js";
-import { androidExportEndpoint, androidExportHeaders, pollAndroidBuildJob, checkAndroidServerAwake, getActiveAndroidServer, ensureAndroidServerKey, uploadWebExportForAndroid, confirmAndroidDelivery, apkExportQuotaMessage, recordApkExport, refundApkExport } from "./ServerConfig.js";
+import { androidExportEndpoint, androidExportHeaders, pollAndroidBuildJob, checkAndroidServerAwake, getActiveAndroidServer, ensureAndroidServerKey, uploadWebExportForAndroid, isServiceUrlPlaceholder, confirmAndroidDelivery, apkExportQuotaMessage, recordApkExport, refundApkExport } from "./ServerConfig.js";
 import { Transform, TRANSFORM } from "../../runtime/components/Transform.js";
 import { CAMERA } from "../../runtime/components/Camera.js";
 import { SPRITE_RENDERER, SpriteRenderer } from "../../runtime/components/SpriteRenderer.js";
@@ -2008,12 +2008,25 @@ let _lastSceneClick = { id: null, time: 0 };
         if (isAndroidBuildActive()) break; // one Android build at a time — cancel the running one first
         editorState.exportStatus = { phase: "running", message: "Starting\u2026" };
         render();
-        if (format === "android") {
+        if (format === "android" || format === "linux") {
+          // Android APK and Linux AppImage share one cloud build flow; only the
+          // target sent to the service and the file we save differ.
+          const isLinux = format === "linux";
+          const nativeLabel = isLinux ? "Linux AppImage" : "APK";
+          const nativeFileSuffix = isLinux ? "-linux.AppImage" : "-android.apk";
           const server = getActiveAndroidServer();
           if (!server) {
             editorState.exportStatus = {
               phase: "error",
-              error: "No Android build service is available.",
+              error: "No build service is available.",
+            };
+            render();
+            break;
+          }
+          if (isServiceUrlPlaceholder(server.serverUrl)) {
+            editorState.exportStatus = {
+              phase: "error",
+              error: "The build service address is not set yet. Deploy the Cloudflare Worker, then put its URL in APK_SERVICE_URL (project/editor/state/ApkBuildConfig.js).",
             };
             render();
             break;
@@ -2027,7 +2040,7 @@ let _lastSceneClick = { id: null, time: 0 };
           let quotaToken = null;
           // From here until the build ends, Cancel / the restart warning apply.
           const buildSignal = beginAndroidBuild(server);
-          editorState.exportStatus = { phase: "running", message: "Connecting to APK service\u2026" };
+          editorState.exportStatus = { phase: "running", message: "Connecting to the build service\u2026" };
           render();
           ensureAndroidServerKey(server, buildSignal)
             .then(() => {
@@ -2046,15 +2059,15 @@ let _lastSceneClick = { id: null, time: 0 };
             })
             .then(({ zip, stats }) => {
               if (!isAndroidBuildActive()) throw new DOMException("Build cancelled.", "AbortError");
-              editorState.exportStatus = { phase: "running", message: "Preparing Android build\u2026" };
+              editorState.exportStatus = { phase: "running", message: "Preparing " + nativeLabel + " build\u2026" };
               render();
               return zip
                 .generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 9 } })
                 .then((blob) => {
                   if (!isAndroidBuildActive()) throw new DOMException("Build cancelled.", "AbortError");
-                  editorState.exportStatus = { phase: "running", message: "Building APK on the server\u2026" };
+                  editorState.exportStatus = { phase: "running", message: "Uploading your game to the build service\u2026" };
                   render();
-                  return fetch(androidExportEndpoint(gameTitle, server), {
+                  return fetch(androidExportEndpoint(gameTitle, server, format), {
                     method: "POST",
                     headers: androidExportHeaders(server, {
                       "Content-Type": "application/zip",
@@ -2063,22 +2076,22 @@ let _lastSceneClick = { id: null, time: 0 };
                     signal: buildSignal,
                   }).then(async (response) => {
                     if (!response.ok) {
-                        let message = "Android export failed (" + response.status + ").";
+                        let message = "Export failed (" + response.status + ").";
                         if (response.status === 405) {
                           message =
-                            "The Android build service does not accept APK builds at this route. " +
+                            "The build service does not accept builds at this route. " +
                             "Check APK_SERVICE_URL in ApkBuildConfig.js.";
                         }
                         if (response.status === 404) {
                           message =
-                            "The Android build service could not be found (404). Check APK_SERVICE_URL in " +
+                            "The build service could not be found (404). Check APK_SERVICE_URL in " +
                             "ApkBuildConfig.js and that it exposes POST /api/v1/build.";
                         }
                         if (response.status === 401 || response.status === 403) {
-                          message = "The Android build service rejected the request: missing, wrong or disabled API key. Update APK_API_KEY in ApkBuildConfig.js.";
+                          message = "The build service rejected the request (key missing, expired or this site is not allowed). Check ALLOWED_ORIGINS in the Worker settings.";
                         }
                         if (response.status === 429) {
-                          message = "Too many Android export requests. Wait a bit and try again.";
+                          message = "The build service is busy or you sent too many requests. Wait a few minutes and try again.";
                         }
                       try {
                         const data = await response.json();
@@ -2107,9 +2120,9 @@ let _lastSceneClick = { id: null, time: 0 };
                       },
                     });
                     if (!downloadUrl) {
-                      throw new Error("Android build finished but the server didn't provide a download URL.");
+                      throw new Error("The build finished but the service didn't provide a download URL.");
                     }
-                    editorState.exportStatus = { phase: "running", message: "Downloading APK\u2026" };
+                    editorState.exportStatus = { phase: "running", message: "Downloading " + nativeLabel + "\u2026" };
                     render();
                     const apkResponse = await fetch(downloadUrl, { headers: androidExportHeaders(server), signal: buildSignal });
                     if (!apkResponse.ok) {
@@ -2118,11 +2131,11 @@ let _lastSceneClick = { id: null, time: 0 };
                       // download, to avoid piling up files on disk), so
                       // these specific statuses have known meanings —
                       // surface them instead of a bare status code.
-                      let message = "Failed to download the built APK (" + apkResponse.status + ").";
+                      let message = "Failed to download the finished build (" + apkResponse.status + ").";
                       if (apkResponse.status === 410) {
-                        message = "This APK was already downloaded once and the server's copy was deleted. Export again to build a new one.";
+                        message = "This build was already downloaded once and the server's copy was deleted. Export again to build a new one.";
                       } else if (apkResponse.status === 202) {
-                        message = "Server says the build isn't finished yet \u2014 try again in a moment.";
+                        message = "The build isn't finished yet \u2014 try again in a moment.";
                       } else if (apkResponse.status === 422) {
                         try {
                           const data = await apkResponse.json();
@@ -2131,7 +2144,7 @@ let _lastSceneClick = { id: null, time: 0 };
                           message = "Build failed on the server.";
                         }
                       } else if (apkResponse.status === 404) {
-                        message = "Build job not found on the server (it may have restarted since this build started).";
+                        message = "Build job not found on the server (it may have expired).";
                       }
                       throw new Error(message);
                     }
@@ -2144,12 +2157,12 @@ let _lastSceneClick = { id: null, time: 0 };
             .then(({ apk, stats }) => {
               endAndroidBuild();
               const base = slugifyForFilename(gameTitle);
-              downloadBlob(apk, base + "-android.apk");
+              downloadBlob(apk, base + nativeFileSuffix);
               editorState.exportStatus = {
                 phase: "done",
-                stats: { ...stats, format: "android", apkBytes: apk.size },
+                stats: { ...stats, format, apkBytes: apk.size },
               };
-              pushLog("log", "Exported Android APK.");
+              pushLog("log", "Exported " + (isLinux ? "Linux AppImage." : "Android APK."));
               render();
             })
             .catch((err) => {
@@ -2159,7 +2172,7 @@ let _lastSceneClick = { id: null, time: 0 };
               if (wasAndroidBuildCancelled() || (err && err.name === "AbortError")) {
                 endAndroidBuild();
                 editorState.exportStatus = null;
-                pushLog("log", "Android build cancelled.");
+                pushLog("log", nativeLabel + " build cancelled.");
                 render();
                 return;
               }
@@ -2172,13 +2185,11 @@ let _lastSceneClick = { id: null, time: 0 };
               // returning a proper HTTP status — give a more useful hint here.
               if (err instanceof TypeError) {
                 message =
-                  "The browser couldn't reach the Android build service. " +
-                  "The service must allow requests from the editor (CORS), and the browser needs HTTPS when the editor uses HTTPS. " +
-                  "Check that the server is awake and that its logs show requests to /api/v1/keys or /api/v1/build. " +
-                  "APK uploads also require CORS to allow Content-Type and X-Api-Key.";
+                  "The browser couldn't reach the build service. " +
+                  "Check APK_SERVICE_URL, and that this site's address is listed in ALLOWED_ORIGINS in the Cloudflare Worker settings.";
               }
               editorState.exportStatus = { phase: "error", error: message };
-              pushLog("error", "Android export failed: " + message);
+              pushLog("error", nativeLabel + " export failed: " + message);
               render();
             });
           break;
@@ -2216,8 +2227,18 @@ let _lastSceneClick = { id: null, time: 0 };
 case "build-apk-from-last-export": {
         const webExport = editorState.lastWebExport;
         const server = getActiveAndroidServer();
+        const buildTarget = t.dataset.target === "linux" ? "linux" : "android";
+        const buildLabel = buildTarget === "linux" ? "Linux AppImage" : "APK";
         if (!webExport || !server) break;
         if (isAndroidBuildActive()) break;
+        if (isServiceUrlPlaceholder(server.serverUrl)) {
+          editorState.exportStatus = {
+            phase: "error",
+            error: "The build service address is not set yet. Deploy the Cloudflare Worker, then put its URL in APK_SERVICE_URL (project/editor/state/ApkBuildConfig.js).",
+          };
+          render();
+          break;
+        }
         const quotaMessage = apkExportQuotaMessage();
         if (quotaMessage) {
           editorState.exportStatus = { phase: "error", error: quotaMessage };
@@ -2230,7 +2251,7 @@ case "build-apk-from-last-export": {
         render();
         ensureAndroidServerKey(server, buildSignal)
           .then(() => {
-            return uploadWebExportForAndroid(webExport.blob, webExport.title, webExport.format, server, buildSignal);
+            return uploadWebExportForAndroid(webExport.blob, webExport.title, webExport.format, server, buildSignal, buildTarget);
           })
           .then(async (jobTicket) => {
             quotaToken = recordApkExport(); // the service accepted the build: it counts now
@@ -2244,11 +2265,11 @@ case "build-apk-from-last-export": {
                 render();
               },
             });
-            if (!downloadUrl) throw new Error("Android build finished but the server didn't provide a download URL.");
-            editorState.exportStatus = { phase: "running", message: "Downloading APK…" };
+            if (!downloadUrl) throw new Error("The build finished but the service didn't provide a download URL.");
+            editorState.exportStatus = { phase: "running", message: "Downloading " + buildLabel + "…" };
             render();
             const apkResponse = await fetch(downloadUrl, { headers: androidExportHeaders(server), signal: buildSignal });
-            if (!apkResponse.ok) throw new Error("Failed to download the built APK (" + apkResponse.status + ").");
+            if (!apkResponse.ok) throw new Error("Failed to download the finished build (" + apkResponse.status + ").");
             const apkBlob = await apkResponse.blob();
             confirmAndroidDelivery(downloadUrl, server);
             return apkBlob;
@@ -2256,9 +2277,9 @@ case "build-apk-from-last-export": {
           .then((apk) => {
             endAndroidBuild();
             const base = slugifyForFilename(webExport.title);
-            downloadBlob(apk, base + "-android.apk");
-            editorState.exportStatus = { phase: "done", stats: { format: "android", sourceFormat: webExport.format, apkBytes: apk.size } };
-            pushLog("log", "Built Android APK from the exact " + webExport.format.toUpperCase() + " export package.");
+            downloadBlob(apk, base + (buildTarget === "linux" ? "-linux.AppImage" : "-android.apk"));
+            editorState.exportStatus = { phase: "done", stats: { format: buildTarget, sourceFormat: webExport.format, apkBytes: apk.size } };
+            pushLog("log", "Built " + buildLabel + " from the exact " + webExport.format.toUpperCase() + " export package.");
             render();
           })
           .catch((err) => {
@@ -2266,14 +2287,14 @@ case "build-apk-from-last-export": {
             if (wasAndroidBuildCancelled() || (err && err.name === "AbortError")) {
               endAndroidBuild();
               editorState.exportStatus = null;
-              pushLog("log", "Android build cancelled.");
+              pushLog("log", buildLabel + " build cancelled.");
               render();
               return;
             }
             endAndroidBuild(); // timeout / lost connection: don't leave the server job running
             const message = err && err.message ? err.message : String(err);
             editorState.exportStatus = { phase: "error", error: message };
-            pushLog("error", "Android build from export failed: " + message);
+            pushLog("error", buildLabel + " build from export failed: " + message);
             render();
           });
         break;
