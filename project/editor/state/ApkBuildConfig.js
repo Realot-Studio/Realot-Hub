@@ -9,7 +9,7 @@
 // visitor. That is why there is NO permanent key here: leave APK_API_KEY empty
 // and the editor asks the Worker for a short-lived key automatically.
 
-export const APK_SERVICE_URL = "https://realot-build-woker.anyamethan6.workers.dev/";
+export const APK_SERVICE_URL = "https://realot-build-woker.anyamethan6.workers.dev";
 export const APK_API_KEY = "";
 
 /** Per-browser native export allowance: this many exports in any rolling window. */
