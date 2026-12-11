@@ -30,8 +30,8 @@ window.RealotAnnouncements = (function () {
 
     function apiBase() {
         var cfg = window.RealotHubConfig || {};
-        // Both the address and the key are needed; without them the bell says "not connected".
-        return cfg.feedbackApiKey ? String(cfg.feedbackApiUrl || '').replace(/\/+$/, '') : '';
+        // Without an address the bell says "not connected". No key is needed: announcements are public.
+        return String(cfg.feedbackApiUrl || '').replace(/\/+$/, '');
     }
 
     function storageGet(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
@@ -253,7 +253,7 @@ window.RealotAnnouncements = (function () {
         var timer = setTimeout(function () { if (controller) controller.abort(); }, 12000);
         var arrived = [];
         fetch(url, {
-            headers: { Accept: 'application/json', Authorization: 'Bearer ' + window.RealotHubConfig.feedbackApiKey },
+            headers: { Accept: 'application/json' },
             signal: controller ? controller.signal : undefined
         })
             .then(function (res) { if (!res.ok) throw new Error('status ' + res.status); return res.json(); })

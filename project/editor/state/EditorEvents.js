@@ -26,7 +26,7 @@ async function showSaveFilePickerForProject(suggestedName) {
 import { getEngineSettings, setEngineSettings } from "./EngineSettings.js";
 import { beginAndroidBuild, cancelAndroidBuild, endAndroidBuild, isAndroidBuildActive, wasAndroidBuildCancelled } from "./AndroidBuildSession.js";
 import { PANEL_IDS, defaultPanelVisibility, savePanelVisibility } from "./PanelVisibility.js";
-import { androidExportEndpoint, androidExportHeaders, pollAndroidBuildJob, checkAndroidServerAwake, getActiveAndroidServer, ensureAndroidServerKey, uploadWebExportForAndroid, isServiceUrlPlaceholder, confirmAndroidDelivery, apkExportQuotaMessage, recordApkExport, refundApkExport } from "./ServerConfig.js";
+import { androidExportEndpoint, androidExportHeaders, pollAndroidBuildJob, checkAndroidServerAwake, checkBuildServiceHealth, getActiveAndroidServer, ensureAndroidServerKey, uploadWebExportForAndroid, isServiceUrlPlaceholder, confirmAndroidDelivery, apkExportQuotaMessage, recordApkExport, refundApkExport } from "./ServerConfig.js";
 import { Transform, TRANSFORM } from "../../runtime/components/Transform.js";
 import { CAMERA } from "../../runtime/components/Camera.js";
 import { SPRITE_RENDERER, SpriteRenderer } from "../../runtime/components/SpriteRenderer.js";
@@ -102,15 +102,19 @@ function refreshAndroidServerStatus(render) {
   const token = ++_androidWatchToken;
   editorState.androidServerStatus = "checking";
   const attempt = async (n) => {
-    const awake = await checkAndroidServerAwake(getActiveAndroidServer());
+    const health = await checkBuildServiceHealth(getActiveAndroidServer());
     if (token !== _androidWatchToken || !editorState.exportOpen) return;
-    const next = awake ? "awake" : "asleep";
-    if (editorState.androidServerStatus !== next) {
+    const awake = health.reachable && health.ok;
+    const next = awake ? "awake" : health.reachable ? "problem" : "asleep";
+    const problems = health.problems || [];
+    if (editorState.androidServerStatus !== next || (editorState.androidServerProblems || []).join("|") !== problems.join("|")) {
       editorState.androidServerStatus = next;
+      editorState.androidServerProblems = problems;
       render();
     }
+    // A reachable service with a setup problem won't fix itself quickly: re-check slowly.
     if (!awake && n < 40) {
-      await new Promise((r) => setTimeout(r, 4000));
+      await new Promise((r) => setTimeout(r, next === "problem" ? 10000 : 4000));
       if (token === _androidWatchToken && editorState.exportOpen) attempt(n + 1);
     }
   };

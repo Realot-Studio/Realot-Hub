@@ -96,6 +96,8 @@ export const editorState = {
    *  clicking Export and waiting on a free-tier host that may be asleep.
    *  Reset to null on close so it doesn't show a stale result next time. */
   androidServerStatus: null,
+  /** Plain-English setup problems reported by the build service (when status is "problem"). */
+  androidServerProblems: [],
   /** @type {{dataUrl: string, name: string}|null} the favicon the user
    *  picked in the Export popup, held as a plain dataUrl (this is a
    *  single small icon someone picks once per export session, not a

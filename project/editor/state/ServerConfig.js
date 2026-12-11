@@ -332,6 +332,32 @@ function _abortableSleep(ms, signal) {
 //
 // Any failure (timeout, connection refused, DNS, an interstitial "waking
 // up" page from the host without CORS headers) counts as NOT reachable.
+/**
+ * Asks the build service to check itself (GitHub token, repo, workflow, allowed
+ * site...). Returns { reachable, ok, problems[] } where problems are plain-English
+ * fixes, e.g. "The GITHUB_TOKEN secret in Cloudflare is wrong, expired or revoked."
+ */
+export async function checkBuildServiceHealth(server, timeoutMs = 20000) {
+  if (!server || !server.serverUrl) return { reachable: false, ok: false, problems: ["No build service address is set."] };
+  const base = normalizeServerUrl(server.serverUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(base + "/api/healthz?deep=1", { method: "GET", signal: controller.signal, mode: "cors", cache: "no-store" });
+    if (!res.ok) return { reachable: true, ok: false, problems: ["The build service answered with an error (" + res.status + ")."] };
+    const data = await res.json();
+    return { reachable: true, ok: !!data.ok, problems: Array.isArray(data.problems) ? data.problems : [] };
+  } catch (err) {
+    return {
+      reachable: false,
+      ok: false,
+      problems: ["Can't reach the build service at " + base + ". Check APK_SERVICE_URL, that the Worker is deployed, and that this site is listed in ALLOWED_ORIGINS."],
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function checkAndroidServerAwake(server, timeoutMs = 12000) {
   if (!server || !server.serverUrl) return false;
   // Tolerate a pasted URL that already ends in /api or /api/v1.

@@ -1,19 +1,16 @@
 /**
  * js/data/hub-config.js
  *
- * Settings for the hub's bug report page (report/index.html) and the announcements
- * bell (js/components/Announcements.js). They talk straight to your feedback server.
+ * Address of YOUR inbox server (the "realot-inbox" Cloudflare Worker). The bug report page
+ * (report/index.html) and the announcements bell (js/components/Announcements.js) use it.
  *
- * NOTE: this file is PUBLIC (every visitor can read it), so the key below is visible to anyone
- * who looks. If it is ever abused, make a new key on the feedback server's API keys page, delete
- * the old one, and paste the new one here.
+ * This file is PUBLIC, so it must never hold a password or key. It doesn't need one: anyone may
+ * SEND a report or READ announcements. Only the developer website (the same address opened in
+ * a browser) is locked behind your secret password, and that password lives only in Cloudflare.
  *
- * Your feedback server must allow requests from your website (CORS): it has to answer with
- * "Access-Control-Allow-Origin" for your hub's address and allow the "Authorization" and
- * "Content-Type" headers. If the bell or report page says it can't reach the server, check the
- * browser console (F12): a "CORS" error means the server needs that setting.
+ * The Worker must list your hub's address in its ALLOWED_ORIGINS setting, or the browser blocks
+ * the request (a "CORS" error in the console).
  */
 window.RealotHubConfig = {
-    feedbackApiUrl: "https://developer-feedback-hub--vealis-service.replit.app",
-    feedbackApiKey: "ef_live_33e9b611537234adcd36e7ba4fe544aebe4ac797983e827fc98a99084efc4ff6"
+    feedbackApiUrl: "https://realot-inbox.anyamethan6.workers.dev"
 };

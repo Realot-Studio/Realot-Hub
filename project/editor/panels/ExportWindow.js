@@ -200,6 +200,9 @@ function renderServerBadge(status) {
   if (status === "awake") {
     return '<span style="font-size:9px;color:#7ee787;background:#16281f;border-radius:3px;padding:1px 6px;">\u25cf Service ready</span>';
   }
+  if (status === "problem") {
+    return '<span style="font-size:9px;color:#ff8a8a;background:#2e1818;border-radius:3px;padding:1px 6px;">\u25cf Setup problem</span>';
+  }
   if (status === "asleep") {
     return '<span style="font-size:9px;color:#f0b849;background:#2e2515;border-radius:3px;padding:1px 6px;" ' +
       'title="The build service did not answer. Check APK_SERVICE_URL and that the Cloudflare Worker is deployed.">' +
@@ -240,6 +243,11 @@ function renderCard(fmt, serverStatus) {
     "</div>" +
     '<div style="font-size:10.5px;color:#9aa4b2;margin-top:3px;line-height:1.4;">' + escAttr(fmt.description) + "</div>" +
     ((fmt.id === "android" || fmt.id === "linux") ? renderQuotaNote() : "") +
+    (serverStatus === "problem" && (fmt.id === "android" || fmt.id === "linux") && (editorState.androidServerProblems || []).length
+      ? '<div style="margin-top:6px;padding:6px 8px;background:#2e1818;border:1px solid #6b2b2b;border-radius:4px;font-size:10.5px;color:#ffb4b4;line-height:1.45;">' +
+        (editorState.androidServerProblems || []).map((p) => "\u2022 " + escAttr(p)).join("<br>") +
+        "</div>"
+      : "") +
     "</div>" +
 
     "</button>"

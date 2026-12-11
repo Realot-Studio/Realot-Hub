@@ -129,10 +129,17 @@ export class JointGizmo {
   /**
    * @param {"anchor1"|"anchor2"} key
    */
-  beginDrag(key) {
+  beginDrag(key, worldX, worldY) {
     const h = this._handles.find((it) => it.key === key);
     if (!h) return;
-    this._drag = { key, originX: h.originX, originY: h.originY, transform: h.transform };
+    // Remember where inside the dot it was grabbed, so the dot doesn't jump to the
+    // cursor on the first move (the hit area is bigger than the dot).
+    const hasPointer = Number.isFinite(worldX) && Number.isFinite(worldY);
+    this._drag = {
+      key, originX: h.originX, originY: h.originY, transform: h.transform,
+      grabDX: hasPointer ? h.cx - worldX : 0,
+      grabDY: hasPointer ? h.cy - worldY : 0,
+    };
   }
 
   isDragging() {
@@ -150,13 +157,20 @@ export class JointGizmo {
    */
   updateDrag(worldX, worldY, joint) {
     if (!this._drag) return;
+    worldX += this._drag.grabDX || 0;
+    worldY += this._drag.grabDY || 0;
     let localX = worldX - this._drag.originX;
     let localY = worldY - this._drag.originY;
     const t = this._drag.transform;
     if (t) {
-      localX = _worldToLocal(t, worldX, worldY).x;
-      localY = _worldToLocal(t, worldX, worldY).y;
+      const l = _worldToLocal(t, worldX, worldY);
+      localX = l.x;
+      localY = l.y;
     }
+    // 0.01 px is far below anything visible; keeps Inspector numbers tidy and avoids
+    // float noise (physics also dedups world anchors at 0.01).
+    localX = Math.round(localX * 100) / 100;
+    localY = Math.round(localY * 100) / 100;
     if (this._drag.key === "anchor1") {
       joint.anchor1X = localX;
       joint.anchor1Y = localY;
@@ -197,10 +211,12 @@ function _localToWorld(transform, localX, localY) {
   const angle = (Number(transform.rotation) || 0) * Math.PI / 180;
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  const sx = Number(transform.scaleX) || 1;
-  const sy = Number(transform.scaleY) || 1;
-  const x = localX * sx;
-  const y = localY * sy;
+  // NO scale here on purpose: PhysicsWorld hands anchor1/anchor2 to Rapier as plain
+  // pixel offsets rotated by the body's rotation (see _jointAnchorWorld), so a scaled
+  // object's joint point is NOT scaled. Scaling here drew the dot in the wrong place
+  // and made drags save the wrong number.
+  const x = localX;
+  const y = localY;
   return {
     x: transform.x + x * c - y * s,
     y: transform.y + x * s + y * c,
@@ -211,13 +227,11 @@ function _worldToLocal(transform, worldX, worldY) {
   const angle = (Number(transform.rotation) || 0) * Math.PI / 180;
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  const sx = Number(transform.scaleX) || 1;
-  const sy = Number(transform.scaleY) || 1;
   const dx = worldX - transform.x;
   const dy = worldY - transform.y;
   return {
-    x: (dx * c + dy * s) / sx,
-    y: (-dx * s + dy * c) / sy,
+    x: dx * c + dy * s,
+    y: -dx * s + dy * c,
   };
 }
 

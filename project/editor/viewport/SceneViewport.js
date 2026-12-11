@@ -1083,7 +1083,7 @@ function attachGizmoPointerEvents(mount) {
         const anchorHit = jointGizmo.hitTest(world.x, world.y, _worldPerPixel());
         if (anchorHit) {
           beginEdit("scene");
-          jointGizmo.beginDrag(anchorHit);
+          jointGizmo.beginDrag(anchorHit, world.x, world.y);
           try { el.setPointerCapture(e.pointerId); } catch (err) {}
           e.preventDefault();
           e.stopPropagation();
