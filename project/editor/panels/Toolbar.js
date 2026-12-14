@@ -14,6 +14,7 @@
 
 import { getAiBridgeStatus } from "../bridge/AiBridge.js";
 import { icon } from "../icons/IconLibrary.js";
+import { announcementsBellHtml } from "./AnnouncementsBell.js";
 import { editorState, dirtyState } from "../state/EditorState.js";
 import { LIGHT, LightType } from "../../runtime/components/Light.js";
 import { TILEMAP } from "../../runtime/components/Tilemap.js";
@@ -169,6 +170,7 @@ export function renderToolbar() {
     "</button>" +
     "</div></div>" +
     '<div class="toolbar-right">' +
+    announcementsBellHtml() +
     // AI bridge (MCP): opens the connection panel; dot = connection state.
     '<button class="pill-btn" data-action="open-ai-bridge" title="AI bridge \u2014 let your AI assistant see and edit this project" style="display:inline-flex;align-items:center;gap:5px;margin-right:6px;">' +
     '<span data-ai-dot style="width:7px;height:7px;border-radius:50%;display:inline-block;background:' +

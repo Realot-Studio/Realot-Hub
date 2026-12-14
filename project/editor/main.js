@@ -11,6 +11,7 @@
  */
 
 import { renderToolbar } from "./panels/Toolbar.js";
+import { initAnnouncements } from "./panels/AnnouncementsBell.js";
 import { renderHierarchy } from "./panels/Hierarchy.js";
 import { renderViewport } from "./panels/Viewport.js";
 import { renderInspector } from "./panels/Inspector.js";
@@ -624,3 +625,6 @@ requestEditorFullscreenWhenAllowed();
 // cancel that server job if the user goes ahead anyway.
 installAndroidBuildLeaveGuard();
 boot();
+
+// Notes from the developer (bell in the toolbar). No-op until js/data/hub-config.js has a server address.
+try { initAnnouncements(); } catch (e) { console.warn("Announcements unavailable:", e); }

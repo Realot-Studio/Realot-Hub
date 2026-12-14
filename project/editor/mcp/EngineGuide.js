@@ -17,6 +17,7 @@ KNOW THE ENGINE FIRST (offline, always matches this editor's version)
 
 WORKFLOW THAT WORKS
 0. Before big or risky changes: snapshot_project (restore_snapshot rolls back scenes + scripts). Group many edits into one batch call: it runs in order, and on failure rolls back automatically.
+1. (If an asset is over the import limit, see ASSET NOTES in get_engine_guide topic "assets": offer the user a .realot file instead of stopping.)
 1. get_editor_state, list_scenes, find_entities / get_hierarchy / get_selection, list_assets: see what exists before changing anything.
 2. Build: create_entity (with components), write_script + attach_script, paint_tilemap, etc. Use describe_component(type) to see a component's fields, defaults and allowed values.
 3. check_project: static checks (Main Camera, missing scripts/assets, Rigidbody without Collider, script syntax).
@@ -82,6 +83,7 @@ If a click does nothing: entities need a Collider2D for onClick; UI components (
 
   assets: `ASSET NOTES
 - list_assets shows imported sprites/audio. To add one: begin_asset_upload, append_asset_upload_chunk (base64, sequential), complete_asset_upload.
+- FILE TOO BIG TO IMPORT? If a sprite, sprite sheet, audio file or any asset is over an import limit (20 MiB per upload, sprite-sheet grids over 512 cells, or the upload tools fail), do NOT just stop or silently skip it. Tell the user what went over the limit and ask if they want you to build a .realot project file that already contains all the assets. If they say yes: build it yourself with a zip tool (a .realot is an ordinary zip, so you can write it with any zip library and name it with the .realot extension): manifest.json {\"manifestVersion\":1,\"engineVersion\":\"1.0.0\",\"projectName\":\"<name>\",\"activeSceneId\":\"scene1\"}; scenes/index.json [{\"id\":\"scene1\",\"name\":\"Main\",\"file\":\"scene1.json\"}]; scenes/scene1.json {\"sceneName\":\"Main\",\"hierarchyFolders\":[],\"entities\":[]}; assets/sprites.json (array of {key (use sprite_<n>_<name> / audio_<n>_<name>, n=1,2,3...),name,width,height,file:\"bin/<key>.png\",mime:\"image/png\"}; audio goes in assets/audio.json with duration instead of width/height; loose animation frames in assets/frames.json); the real files go in assets/bin/. Then tell the user how to open it: (1) in the editor open the project menu, choose Load Project… and pick the .realot file; or (2) if they installed Realot as a PWA (app), download the file and just double-click it and Realot opens it with the assets loaded. WARN THEM: opening a .realot REPLACES the whole open project (scenes, scripts and assets), so they must start from a BLANK project (or save/back up their current one first), or they will lose their work. After they open it, call list_assets to confirm the assets arrived, add a Main Camera if the scene has none, and continue building with them. 
 - SpriteRenderer.spriteKey and AudioSource.audioKey refer to asset keys. check_project warns about keys that do not exist.
 - No art available? Use ShapeRenderer (Square, Circle, Triangle, Capsule with a color) and TextRenderer; they are real, exportable components.`,
 

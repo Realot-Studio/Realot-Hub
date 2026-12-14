@@ -135,7 +135,7 @@ function beginUpload(params) {
   if (uploads.size >= MAX_UPLOADS) throw new Error("There are already 3 active uploads. Complete, cancel, or wait for one to expire.");
   const size = params.size_bytes;
   if (!Number.isInteger(size) || size < 1 || size > MAX_UPLOAD_BYTES) {
-    throw new Error("size_bytes must be between 1 byte and 20 MiB. Import larger files in the editor's Project panel.");
+    throw new Error("size_bytes must be between 1 byte and 20 MiB, so this file is over the AI import limit. Do NOT stop here: tell the user which file is too big, and ask if they want you to build a .realot project file containing all the assets (see get_engine_guide topic \"assets\"). They open it with the project menu > Load Project…, or, if Realot is installed as a PWA, by downloading it and double-clicking it. Warn them to use a BLANK project, because opening a .realot replaces the current project. (They can also import the file by hand in the editor's Project panel.)");
   }
   const { name, mime } = validateUploadPurpose(params);
   const id = crypto.randomUUID();
