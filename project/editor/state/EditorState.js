@@ -106,6 +106,9 @@ export const editorState = {
    *  across re-exports in the same editor session until the user picks
    *  a different file; cleared only by reloading the editor. */
   exportFavicon: null,
+  /** @type {boolean} "Made with Realot Studio" intro tick box in the Export
+   *  popup. Off by default: branding a game is the creator's choice. */
+  exportSplash: false,
   /** @type {{blob: Blob, format: "html"|"pwa", title: string}|null}
    *  Most recently generated web export. Kept in memory so the user can
    *  send the exact archive they just exported to the Android build server

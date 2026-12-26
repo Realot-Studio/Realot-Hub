@@ -26,7 +26,7 @@ async function showSaveFilePickerForProject(suggestedName) {
 import { getEngineSettings, setEngineSettings } from "./EngineSettings.js";
 import { beginAndroidBuild, cancelAndroidBuild, endAndroidBuild, isAndroidBuildActive, wasAndroidBuildCancelled } from "./AndroidBuildSession.js";
 import { PANEL_IDS, defaultPanelVisibility, savePanelVisibility } from "./PanelVisibility.js";
-import { androidExportEndpoint, androidExportHeaders, pollAndroidBuildJob, checkAndroidServerAwake, checkBuildServiceHealth, getActiveAndroidServer, ensureAndroidServerKey, uploadWebExportForAndroid, isServiceUrlPlaceholder, confirmAndroidDelivery, apkExportQuotaMessage, recordApkExport, refundApkExport } from "./ServerConfig.js";
+import { androidExportEndpoint, androidExportHeaders, pollAndroidBuildJob, checkAndroidServerAwake, checkBuildServiceHealth, getActiveAndroidServer, ensureAndroidServerKey, uploadWebExportForAndroid, isServiceUrlPlaceholder, confirmAndroidDelivery, apkExportQuotaMessage, recordApkExport, refundApkExport, assertWindowsExecutable } from "./ServerConfig.js";
 import { Transform, TRANSFORM } from "../../runtime/components/Transform.js";
 import { CAMERA } from "../../runtime/components/Camera.js";
 import { SPRITE_RENDERER, SpriteRenderer } from "../../runtime/components/SpriteRenderer.js";
@@ -91,6 +91,13 @@ import {
   revertInstanceToPrefab,
   unlinkFromPrefab,
 } from "../../runtime/prefabs/PrefabPropagation.js";
+
+/** Cloud-built native targets: what to call them and how to name the download. */
+const NATIVE_BUILDS = {
+  android: { label: "APK", suffix: "-android.apk" },
+  linux: { label: "Linux AppImage", suffix: "-linux.AppImage" },
+  windows: { label: "Windows setup .exe", suffix: "-windows-setup.exe" },
+};
 
 // Live reachability of the Android build server for the Export popup badge.
 // Checks once, and if the server isn't answering yet (e.g. a Replit host
@@ -2012,12 +2019,12 @@ let _lastSceneClick = { id: null, time: 0 };
         if (isAndroidBuildActive()) break; // one Android build at a time — cancel the running one first
         editorState.exportStatus = { phase: "running", message: "Starting\u2026" };
         render();
-        if (format === "android" || format === "linux") {
-          // Android APK and Linux AppImage share one cloud build flow; only the
-          // target sent to the service and the file we save differ.
-          const isLinux = format === "linux";
-          const nativeLabel = isLinux ? "Linux AppImage" : "APK";
-          const nativeFileSuffix = isLinux ? "-linux.AppImage" : "-android.apk";
+        if (format === "android" || format === "linux" || format === "windows") {
+          // All native targets share one cloud build flow; only the service,
+          // the target sent to it and the file we save differ.
+          const isWindows = format === "windows";
+          const nativeLabel = NATIVE_BUILDS[format].label;
+          const nativeFileSuffix = NATIVE_BUILDS[format].suffix;
           const server = getActiveAndroidServer();
           if (!server) {
             editorState.exportStatus = {
@@ -2054,6 +2061,8 @@ let _lastSceneClick = { id: null, time: 0 };
                 projectName: gameTitle,
                 faviconDataUrl: editorState.exportFavicon ? editorState.exportFavicon.dataUrl : null,
                 format: "html",
+                splash: editorState.exportSplash,
+                offlineCache: false,
                 onProgress: (message) => {
                   if (!isAndroidBuildActive()) return; // cancelled while packaging — keep "Cancelling…"
                   editorState.exportStatus = { phase: "running", message };
@@ -2065,6 +2074,8 @@ let _lastSceneClick = { id: null, time: 0 };
               if (!isAndroidBuildActive()) throw new DOMException("Build cancelled.", "AbortError");
               editorState.exportStatus = { phase: "running", message: "Preparing " + nativeLabel + " build\u2026" };
               render();
+              // tells the build repo to make an .exe (see markAsWindowsBuild)
+              if (isWindows) zip.file("realot-target.txt", "windows");
               return zip
                 .generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 9 } })
                 .then((blob) => {
@@ -2153,6 +2164,7 @@ let _lastSceneClick = { id: null, time: 0 };
                       throw new Error(message);
                     }
                     const apkBlob = await apkResponse.blob();
+                    if (isWindows) await assertWindowsExecutable(apkBlob);
                     confirmAndroidDelivery(downloadUrl, server);
                     return { apk: apkBlob, stats };
                   });
@@ -2166,7 +2178,7 @@ let _lastSceneClick = { id: null, time: 0 };
                 phase: "done",
                 stats: { ...stats, format, apkBytes: apk.size },
               };
-              pushLog("log", "Exported " + (isLinux ? "Linux AppImage." : "Android APK."));
+              pushLog("log", "Exported " + nativeLabel + ".");
               render();
             })
             .catch((err) => {
@@ -2202,6 +2214,7 @@ let _lastSceneClick = { id: null, time: 0 };
           projectName: gameTitle,
           faviconDataUrl: editorState.exportFavicon ? editorState.exportFavicon.dataUrl : null,
           format,
+          splash: editorState.exportSplash,
           onProgress: (message) => {
             editorState.exportStatus = { phase: "running", message };
             render();
@@ -2230,9 +2243,9 @@ let _lastSceneClick = { id: null, time: 0 };
       }
 case "build-apk-from-last-export": {
         const webExport = editorState.lastWebExport;
+        const buildTarget = NATIVE_BUILDS[t.dataset.target] ? t.dataset.target : "android";
         const server = getActiveAndroidServer();
-        const buildTarget = t.dataset.target === "linux" ? "linux" : "android";
-        const buildLabel = buildTarget === "linux" ? "Linux AppImage" : "APK";
+        const buildLabel = NATIVE_BUILDS[buildTarget].label;
         if (!webExport || !server) break;
         if (isAndroidBuildActive()) break;
         if (isServiceUrlPlaceholder(server.serverUrl)) {
@@ -2275,13 +2288,14 @@ case "build-apk-from-last-export": {
             const apkResponse = await fetch(downloadUrl, { headers: androidExportHeaders(server), signal: buildSignal });
             if (!apkResponse.ok) throw new Error("Failed to download the finished build (" + apkResponse.status + ").");
             const apkBlob = await apkResponse.blob();
+            if (buildTarget === "windows") await assertWindowsExecutable(apkBlob);
             confirmAndroidDelivery(downloadUrl, server);
             return apkBlob;
           })
           .then((apk) => {
             endAndroidBuild();
             const base = slugifyForFilename(webExport.title);
-            downloadBlob(apk, base + (buildTarget === "linux" ? "-linux.AppImage" : "-android.apk"));
+            downloadBlob(apk, base + NATIVE_BUILDS[buildTarget].suffix);
             editorState.exportStatus = { phase: "done", stats: { format: buildTarget, sourceFormat: webExport.format, apkBytes: apk.size } };
             pushLog("log", "Built " + buildLabel + " from the exact " + webExport.format.toUpperCase() + " export package.");
             render();
@@ -3366,6 +3380,10 @@ case "select-scene-file": {
     if (e.target.dataset.action === "set-active-nav-area") {
       const idx = parseInt(e.target.value, 10);
       if (!isNaN(idx)) editorState.activeNavAreaIndex = idx;
+      return;
+    }
+    if (e.target.dataset.action === "export-splash-toggle") {
+      editorState.exportSplash = e.target.checked;
       return;
     }
     if (e.target.dataset.action === "export-favicon-input") {

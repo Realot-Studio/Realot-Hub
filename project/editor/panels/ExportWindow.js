@@ -51,8 +51,15 @@ export const FORMATS = [
     comingSoon: false,
   },
   {
-    id: "desktop",
-    label: "Windows / macOS",
+    id: "windows",
+    label: "Windows (.exe)",
+    iconName: "monitor",
+    description: "One setup .exe that installs and starts your game \u2014 built in the cloud with GitHub Actions.",
+    comingSoon: false,
+  },
+  {
+    id: "mac",
+    label: "macOS",
     iconName: "box",
     description: "Standalone desktop app.",
     comingSoon: true,
@@ -164,6 +171,12 @@ function renderDetailsForm() {
         'font-size:11px;cursor:pointer;text-decoration:underline;">Remove</button>'
       : "") +
     "</div>" +
+    '<label style="display:flex;align-items:flex-start;gap:8px;margin-top:14px;cursor:pointer;">' +
+    '<input type="checkbox" data-action="export-splash-toggle" style="margin:1px 0 0;"' +
+    (editorState.exportSplash ? " checked" : "") + " />" +
+    '<span style="font-size:11px;color:#c8d0de;line-height:1.45;">Show \u201cMade with Realot Studio\u201d intro' +
+    '<span style="display:block;font-size:10px;color:#7a8494;">Optional. A 3 second logo animation before your game starts.</span></span>' +
+    "</label>" +
     "</div>"
   );
 }
@@ -215,7 +228,7 @@ function renderQuotaNote() {
   const q = getApkExportQuota();
   const color = q.remaining > 0 ? "#8a93a0" : "#f0b849";
   return '<div style="font-size:10px;color:' + color + ';margin-top:3px;">' +
-    q.remaining + " of " + q.limit + " APK/Linux exports left (resets on a rolling " + q.windowDays + "-day window)" + "</div>";
+    q.remaining + " of " + q.limit + " APK/Linux/Windows exports left (resets on a rolling " + q.windowDays + "-day window)" + "</div>";
 }
 
 function renderCard(fmt, serverStatus) {
@@ -242,7 +255,7 @@ function renderCard(fmt, serverStatus) {
     (serverStatus ? renderServerBadge(serverStatus) : "") +
     "</div>" +
     '<div style="font-size:10.5px;color:#9aa4b2;margin-top:3px;line-height:1.4;">' + escAttr(fmt.description) + "</div>" +
-    ((fmt.id === "android" || fmt.id === "linux") ? renderQuotaNote() : "") +
+    ((fmt.id === "android" || fmt.id === "linux" || fmt.id === "windows") ? renderQuotaNote() : "") +
     (serverStatus === "problem" && (fmt.id === "android" || fmt.id === "linux") && (editorState.androidServerProblems || []).length
       ? '<div style="margin-top:6px;padding:6px 8px;background:#2e1818;border:1px solid #6b2b2b;border-radius:4px;font-size:10.5px;color:#ffb4b4;line-height:1.45;">' +
         (editorState.androidServerProblems || []).map((p) => "\u2022 " + escAttr(p)).join("<br>") +
@@ -262,11 +275,11 @@ function renderProgress(status) {
     '<span style="font-size:12px;color:#c8d0de;">Building export\u2026</span>' +
     "</div>" +
     '<div style="font-size:11px;color:#8a93a0;">' + escAttr(status.message || "") + "</div>" +
-    // Only cloud builds (APK / Linux) can be cancelled — they run on GitHub
+    // Only cloud builds (APK / Linux / Windows) can be cancelled — they run on GitHub
     // and may take a few minutes; HTML5/PWA exports finish locally.
     (isAndroidBuildActive()
       ? '<div style="font-size:10.5px;color:#e0c878;margin-top:10px;line-height:1.5;">' +
-        "Your game is being built in the cloud (usually 2\u20136 minutes). Don\u2019t restart or leave the editor until it finishes \u2014 or cancel it here." +
+        "Your game is being built in the cloud (usually a few minutes). Don\u2019t restart or leave the editor until it finishes \u2014 or cancel it here." +
         "</div>" +
         '<button type="button" data-action="cancel-android-build" style="margin-top:12px;background:#4a2326;border:1px solid #8a3a40;color:#ffd7da;border-radius:5px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;width:100%;">Cancel build</button>'
       : "") +
@@ -279,7 +292,8 @@ function renderResult(status) {
   const stats = status.stats || {};
   const isAndroid = stats.format === "android";
   const isLinux = stats.format === "linux";
-  const isNative = isAndroid || isLinux;
+  const isWindows = stats.format === "windows";
+  const isNative = isAndroid || isLinux || isWindows;
   const savedPct =
     stats.bytesBefore > 0 ? Math.round((1 - stats.bytesAfter / stats.bytesBefore) * 100) : 0;
   const skippedNote =
@@ -292,10 +306,12 @@ function renderResult(status) {
     '<div style="padding:8px 4px;">' +
     '<div style="display:flex;align-items:center;gap:8px;color:#4ade80;margin-bottom:10px;">' +
     icon("info", 16) +
-    '<span style="font-size:12px;font-weight:600;">' + (isAndroid ? "APK ready \u2014 download started" : isLinux ? "AppImage ready \u2014 download started" : "Export ready \u2014 download started") + "</span>" +
+    '<span style="font-size:12px;font-weight:600;">' + (isWindows ? "Windows setup ready \u2014 download started" : isAndroid ? "APK ready \u2014 download started" : isLinux ? "AppImage ready \u2014 download started" : "Export ready \u2014 download started") + "</span>" +
     "</div>" +
     '<div style="font-size:11px;color:#c8d0de;line-height:1.7;">' +
-    (isAndroid
+    (isWindows
+      ? "Run the .exe on a Windows 10/11 PC: it installs for that user (no admin needed) and starts the game. It is not code-signed, so Windows SmartScreen may warn the first time \u2014 choose More info, then Run anyway."
+      : isAndroid
       ? "Your Android APK was built. Copy it to an Android device and open it to install (allow installs from this source if asked)."
       : isLinux
       ? "Your Linux AppImage was built. Make it executable (right-click \u2192 Properties \u2192 Allow executing, or <code style=\"background:#1a1710;padding:1px 4px;border-radius:3px;\">chmod +x</code>) and double-click it. If it won\u2019t start, install <code style=\"background:#1a1710;padding:1px 4px;border-radius:3px;\">libfuse2</code>."
@@ -312,6 +328,7 @@ function renderResult(status) {
     )) +
     (isNative ? "" : (editorState.lastWebExport && getActiveAndroidServer()
       ? '<button type="button" data-action="build-apk-from-last-export" data-target="android" style="margin-top:10px;background:#245b45;border:1px solid #3d8a67;color:#d7ffe9;border-radius:5px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;width:100%;">Build APK from this ' + (editorState.lastWebExport.format === "pwa" ? "PWA" : "HTML5") + ' export</button>' +
+        '<button type="button" data-action="build-apk-from-last-export" data-target="windows" style="margin-top:8px;background:#245b45;border:1px solid #3d8a67;color:#d7ffe9;border-radius:5px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;width:100%;">Build Windows .exe from this export</button>' +
         '<button type="button" data-action="build-apk-from-last-export" data-target="linux" style="margin-top:8px;background:#245b45;border:1px solid #3d8a67;color:#d7ffe9;border-radius:5px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;width:100%;">Build Linux AppImage from this ' + (editorState.lastWebExport.format === "pwa" ? "PWA" : "HTML5") + ' export</button>'
       : "")) +
     '<button type="button" data-action="export-window-reset" style="margin-top:14px;background:#2e3a50;border:1px solid #3a4560;color:#c8d0de;border-radius:5px;padding:6px 12px;font-size:11px;cursor:pointer;">Export another format</button>' +

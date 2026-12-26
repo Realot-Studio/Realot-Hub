@@ -59,6 +59,8 @@ import { getAllScripts, getScriptSource } from "../scripting/ScriptStorage.js";
 import { syncScriptSourcesInScenes } from "../scripting/ScriptSync.js";
 import { ENGINE_VERSION } from "../../runtime/EngineVersion.js";
 import { getNavAreaNames } from "../state/NavAreas.js";
+import { buildSplash } from "./SplashScreen.js";
+import { buildServiceWorker } from "./GameServiceWorker.js";
 
 /**
  * Every /runtime file the exported build needs, relative to
@@ -128,6 +130,7 @@ const RUNTIME_FILES = [
   "scripting/InspectSyntax.js",
   "scripting/NavAPI.js",
   "scripting/SaveStore.js",
+  "scripting/SoundInfo.js",
   "scripting/ScriptAPI.js",
   "scripting/TweenEasing.js",
   "scripting/components/AnimatorAPI.js",
@@ -495,7 +498,7 @@ function buildMainJs(opts) {
     "        concurrency: 8,",
     "        timeoutMs: 45000,",
     "        perTextureMs: 12000,",
-    "        onProgress: function (done, total) { bar.set(done, total); },",
+    "        onProgress: function (done, total) { bar.set(done, total); if (window.__realotSplashProgress) window.__realotSplashProgress(total ? done / total : 1); },",
     "      }),",
     "      preloadAudioBuffers(audioKeys, { timeoutMs: 20000 }),",
     "    ]);",
@@ -579,6 +582,9 @@ function buildMainJs(opts) {
     "",
     "  try { await preloadActiveSceneAssets(); } catch (err) { /* never block boot on preload */ }",
     "",
+    "  // With the intro enabled, the game waits for it to finish before running.",
+    "  if (window.__realotSplashReady) { window.__realotSplashReady(); await window.__realotSplash; }",
+    "",
     "  game.loop.start();",
     "  window.__realotGame = game;",
     "  finishOtherScenesInBackground();",
@@ -601,9 +607,12 @@ function buildMainJs(opts) {
  *   whether index.html points at the actual icon file or falls back to
  *   the browser's default (no <link rel="icon"> at all) rather than
  *   referencing a file that was never written.
+ * @param {string[]} preloadModules
+ * @param {{ splash?: boolean, offlineCache?: boolean }} [extras]
  * @returns {string}
  */
-function buildIndexHtml(title, pwa, hasFavicon, preloadModules) {
+function buildIndexHtml(title, pwa, hasFavicon, preloadModules, extras) {
+  const splash = extras && extras.splash ? buildSplash() : { head: "", body: "" };
   // The browser normally discovers ES module imports one level at a time (a
   // slow waterfall of ~100 files). modulepreload hints let it fetch them all
   // in parallel up front — the cheap version of shipping one bundle.
@@ -624,10 +633,14 @@ function buildIndexHtml(title, pwa, hasFavicon, preloadModules) {
   // instead of being left to reach window's unhandledrejection listener,
   // which would otherwise paint the fallback error screen over an already-
   // working game — see the fallback script's own comment below.
-  const pwaBody = pwa
-    ? '  <script>\n    if ("serviceWorker" in navigator) {\n      window.addEventListener("load", function () {\n' +
+  // Registered for http(s) only: inside the desktop/Android wrappers the files
+  // are already on disk and there is nothing to cache.
+  const swBody = !extras || extras.offlineCache !== false
+    ? '  <script>\n    if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {\n      window.addEventListener("load", function () {\n' +
       '        navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" }).then(function () {\n' +
       "          window.__realotSwRegistered = true;\n" +
+      // ask the browser not to evict the cached game when disk space runs low
+      "          if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});\n" +
       "        }).catch(function (err) {\n" +
       "          window.__realotSwRegistered = false;\n" +
       '          console.warn("[game] Offline support unavailable (service worker registration failed); the game itself is unaffected.", err);\n' +
@@ -658,6 +671,7 @@ function buildIndexHtml(title, pwa, hasFavicon, preloadModules) {
     '  function showFallback(detail){\n' +
     '    if (shown) return;\n' +
     '    shown=true;\n' +
+    '    if (window.__realotSplashAbort) window.__realotSplashAbort();\n' +
     '    var el=document.getElementById("game-canvas")||document.body;\n' +
     '    var safeDetail=String(detail||"A required file failed to load.").replace(/[&<>]/g, function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c];});\n' +
     '    el.innerHTML="<div style=\\"display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column;background:#111;color:#fff;font-family:system-ui,sans-serif;text-align:center;padding:20px;box-sizing:border-box;\\">"+\n' +
@@ -710,9 +724,12 @@ function buildIndexHtml(title, pwa, hasFavicon, preloadModules) {
     "  #game-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }\n" +
     "  #game-canvas canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; }\n</style>\n" +
     modulePreloadTags +
+    splash.head +
     fallbackScript +
-    '</head>\n<body>\n  <div id="game-canvas"></div>\n  <script type="module" src="./main.js"></script>\n' +
-    pwaBody +
+    '</head>\n<body>\n  <div id="game-canvas"></div>\n' +
+    splash.body +
+    '  <script type="module" src="./main.js"></script>\n' +
+    swBody +
     "</body>\n</html>\n"
   );
 }
@@ -720,46 +737,6 @@ function buildIndexHtml(title, pwa, hasFavicon, preloadModules) {
 function escapeHtml(s) {
   const map = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   return String(s || "").replace(/[&<>"']/g, (c) => map[c]);
-}
-
-/**
- * Builds a minimal offline-cache-everything service worker for the PWA
- * export — precaches every file the game actually ships (the exact
- * manifest ExportGame builds, not a guessed list) and serves from
- * cache-first afterward so the exported game works fully offline once
- * installed, matching the top-level launcher's own sw.js philosophy.
- * @param {string[]} files every file path in the export, root-relative
- * @param {string} cacheName
- * @returns {string}
- */
-function buildServiceWorker(files, cacheName) {
-  // IMPORTANT: the engine/editor and multiple exported PWAs may be hosted on
-  // the exact same origin (GitHub Pages, Cloudflare Pages, etc.). CacheStorage is shared
-  // by origin, so this service worker must never delete/read another app's
-  // caches. The cacheName is generated per exported project slug; derive the
-  // cleanup prefix from that exact cache name so installing/updating Game B
-  // can never delete Game A's cache.
-  const cachePrefix = cacheName.replace(/-v\d+$/, "-");
-  return (
-    "const CACHE_NAME = " + JSON.stringify(cacheName) + ";\n" +
-    "const CACHE_PREFIX = " + JSON.stringify(cachePrefix) + ";\n" +
-    "const FILES = " + JSON.stringify(files) + ";\n\n" +
-    'self.addEventListener("install", function (event) {\n' +
-    "  event.waitUntil(\n" +
-    "    caches.open(CACHE_NAME).then(function (cache) { return cache.addAll(FILES); }).then(function () { return self.skipWaiting(); })\n" +
-    "  );\n});\n\n" +
-    'self.addEventListener("activate", function (event) {\n' +
-    "  event.waitUntil(\n" +
-    "    caches.keys().then(function (names) {\n" +
-    "      return Promise.all(names.filter(function (n) { return n.indexOf(CACHE_PREFIX) === 0 && n !== CACHE_NAME; }).map(function (n) { return caches.delete(n); }));\n" +
-    "    }).then(function () { return self.clients.claim(); })\n" +
-    "  );\n});\n\n" +
-    'self.addEventListener("fetch", function (event) {\n' +
-    '  if (event.request.method !== "GET") return;\n' +
-    "  event.respondWith(\n" +
-    "    caches.open(CACHE_NAME).then(function (cache) { return cache.match(event.request).then(function (cached) { return cached || fetch(event.request); }); })\n" +
-    "  );\n});\n"
-  );
 }
 
 /**
@@ -790,13 +767,21 @@ function buildWebManifest(name, slug) {
 }
 
 /**
- * @param {string} key original asset key (already filesystem-safe —
- *   see AssetRegistry.js's sanitizeName())
- * @param {string} ext
- * @returns {string}
+ * Returns a namer that produces file names which are safe in a URL and on
+ * every file system: no spaces/#/?/% (they break fetch), no Windows device
+ * names, and no two names differing only by case (Windows would overwrite one
+ * with the other when the game is unzipped or installed).
  */
-function safeAssetFilename(key, ext) {
-  return key + "." + ext;
+export function createFileNamer() {
+  const taken = new Set();
+  return function (key, ext) {
+    let base = String(key).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "file";
+    if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(base)) base = "_" + base;
+    let name = base + "." + ext;
+    for (let i = 2; taken.has(name.toLowerCase()); i++) name = base + "_" + i + "." + ext;
+    taken.add(name.toLowerCase());
+    return name;
+  };
 }
 
 function buildExportInfo(opts) {
@@ -838,6 +823,9 @@ function buildExportInfo(opts) {
  *   engine icon in someone's shipped game would be more confusing than
  *   no icon).
  * @param {(msg:string)=>void} [options.onProgress]
+ * @param {boolean} [options.splash] show the "Made with Realot Studio" intro
+ * @param {boolean} [options.offlineCache] default true; the cloud native
+ *   builds pass false because their files are already local
  * @returns {Promise<{ zip: object, stats: object }>}
  */
 export async function buildExport(game, options) {
@@ -866,6 +854,7 @@ export async function buildExport(game, options) {
   const usedAudio = allAudio.filter((r) => usedAudioKeys.has(r.key));
 
   const zip = new JSZip();
+  const fileName = createFileNamer();
 
   // --- 2. Runtime + vendor files, read straight from this same origin ---
   // Fetched in parallel (not one at a time) — these are ~100+ small
@@ -950,7 +939,7 @@ export async function buildExport(game, options) {
       const rec = singleSprites[i];
       const result = results[i];
       results[i] = null; // free as we go
-      const filename = safeAssetFilename(rec.key, result.ext);
+      const filename = fileName(rec.key, result.ext);
       spritesFolder.file(filename, result.bytes);
       spriteManifest.push({ key: rec.key, file: "assets/sprites/" + filename });
       bytesBefore += result.originalBytes;
@@ -978,7 +967,7 @@ export async function buildExport(game, options) {
     for (let i = 0; i < usedAudio.length; i++) {
       const rec = usedAudio[i];
       const result = audioResults[i];
-      const filename = safeAssetFilename(rec.key, result.ext);
+      const filename = fileName(rec.key, result.ext);
       audioFolder.file(filename, result.bytes);
       audioManifest.push({ key: rec.key, file: "assets/audio/" + filename, stream: result.bytes.length > AUDIO_STREAM_THRESHOLD_BYTES });
       bytesBefore += result.originalBytes;
@@ -998,10 +987,14 @@ export async function buildExport(game, options) {
   const activeScene = allScenes.find((s) => s.id === activeSceneId) || allScenes[0];
   zip.file("scene.json", JSON.stringify(activeScene ? activeScene.data : {}));
   const scenesFolder = zip.folder("scenes");
-  for (const scene of allScenes) {
-    scenesFolder.file(scene.id + ".json", JSON.stringify({ id: scene.id, name: scene.name, data: scene.data }));
-  }
-  zip.file("scenes/index.json", JSON.stringify(allScenes.map((s) => ({ id: s.id, name: s.name, file: s.id + ".json" }))));
+  const sceneName = createFileNamer();
+  sceneName("index", "json"); // reserved for the list itself
+  const sceneIndex = allScenes.map((scene) => {
+    const file = sceneName(scene.id, "json");
+    scenesFolder.file(file, JSON.stringify({ id: scene.id, name: scene.name, data: scene.data }));
+    return { id: scene.id, name: scene.name, file };
+  });
+  zip.file("scenes/index.json", JSON.stringify(sceneIndex));
 
   onProgress("Writing prefabs…");
   zip.file("prefabs.json", JSON.stringify(game.getAllPrefabs()));
@@ -1030,7 +1023,8 @@ export async function buildExport(game, options) {
         // manifest entry that points at a file that doesn't exist.
         zip.file("icons/icon-512-maskable.png", icon512);
       } else {
-        const favicon = await renderIconPng(faviconDataUrl, 192);
+        // 256px: also the smallest size the Windows installer accepts as an icon
+        const favicon = await renderIconPng(faviconDataUrl, 256);
         zip.file("icons/favicon.png", favicon);
       }
       hasFavicon = true;
@@ -1072,7 +1066,11 @@ export async function buildExport(game, options) {
       title,
       format === "pwa",
       hasFavicon,
-      ["./main.js"].concat(RUNTIME_FILES.filter((f) => /\.js$/.test(f)).map((f) => "./runtime/" + f))
+      ["./main.js"]
+        .concat(RUNTIME_FILES.filter((f) => /\.js$/.test(f)).map((f) => "./runtime/" + f))
+        // the physics engine is the biggest file and is only imported later
+        .concat("./vendor/@dimforge/rapier2d-compat/dist/rapier.mjs"),
+      { splash: options.splash === true, offlineCache: options.offlineCache !== false }
     )
   );
   zip.file(
@@ -1088,16 +1086,18 @@ export async function buildExport(game, options) {
   );
 
   if (format === "pwa") {
-    onProgress("Adding offline support…");
     const manifest = buildWebManifest(title, slug);
     zip.file("manifest.webmanifest", JSON.stringify(manifest, null, 2));
-    // Precache list = every file already added to the zip at this
-    // point, plus sw.js itself — built from the real zip contents so
-    // it can never drift from what's actually shipped (see
-    // buildServiceWorker()'s own doc comment).
+  }
+
+  if (options.offlineCache !== false) {
+    onProgress("Adding offline support…");
+    // Precache list = every file already in the zip, built from the real
+    // contents so it can never drift from what's actually shipped.
     const precacheList = [];
     zip.forEach((relPath, fileObj) => {
-      if (!fileObj.dir) precacheList.push("./" + relPath);
+      // (Rapier's compat build has its wasm inlined; the .wasm file is unused)
+      if (!fileObj.dir && !/\.wasm$|\.txt$/.test(relPath)) precacheList.push("./" + relPath);
     });
     zip.file("sw.js", buildServiceWorker(precacheList, "realot-game-" + slug + "-v" + Date.now().toString(36)));
   }

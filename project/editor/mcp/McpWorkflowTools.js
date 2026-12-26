@@ -211,6 +211,7 @@ export async function runMcpWorkflowTool(name, params = {}) {
         projectName: title,
         faviconDataUrl: editorState.exportFavicon ? editorState.exportFavicon.dataUrl : null,
         format: params.format,
+        splash: editorState.exportSplash,
         onProgress: (message) => pushLog("log", message),
       });
       const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });

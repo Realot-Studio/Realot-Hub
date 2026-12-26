@@ -5,6 +5,9 @@
 
 # Realot Web Export → Android APK contract
 
+> Windows: the editor adds `realot-target.txt` (`windows`) to the ZIP and sends an ordinary android job.
+> The build repo builds a setup `.exe` and returns it in the APK's place.
+
 Realot HTML5 and PWA exports are standalone ZIP packages. The APK build path must consume that ZIP directly; it must not reconstruct the game from editor-only project data.
 
 ## Request

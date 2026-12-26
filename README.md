@@ -61,7 +61,9 @@ Details and safety notes: `relay/README.md`.
 
 The source is available to read, download and run locally, but it is not open source. You may not publish, host, sell or redistribute the engine, use it as the base for another engine, or claim it as yours. Games you make with it are yours. Third-party licenses must be kept (see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)). Full terms: [LICENSE](LICENSE).
 
-## Native exports (Android APK + Linux AppImage)
+## Native exports (Android APK + Linux AppImage + Windows .exe)
+
+Windows export uses the same build service and key as APK and Linux; the build repo does the Windows part.
 
 Built in the cloud: editor → Cloudflare Worker → GitHub Actions → back to the editor.
 Set `APK_SERVICE_URL` in `project/editor/state/ApkBuildConfig.js` to your Worker URL.

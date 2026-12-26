@@ -100,6 +100,14 @@ export function getActiveAndroidServer() {
   };
 }
 
+/** Real Windows executables start with "MZ"; anything else must not be saved as .exe. */
+export async function assertWindowsExecutable(blob) {
+  const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  if (head[0] !== 0x4d || head[1] !== 0x5a) {
+    throw new Error("The build service sent back a file that is not a Windows program.");
+  }
+}
+
 /**
  * Get or renew the short-lived key for a managed service entry. The
  * permanent service key is never sent to the editor; this request is
@@ -160,9 +168,9 @@ export async function ensureAndroidServerKey(server, signal) {
 // zip as the raw POST body (Content-Type: application/zip).
 export function androidExportEndpoint(gameTitle, server, target = "android") {
   const base = normalizeServerUrl(server.serverUrl);
-  const cleanTarget = target === "linux" ? "linux" : "android";
   // "android" is the service's default, so the original URL shape is kept for it.
-  return base + "/api/v1/build?name=" + encodeURIComponent(gameTitle) + (cleanTarget === "linux" ? "&target=linux" : "");
+  return base + "/api/v1/build?name=" + encodeURIComponent(gameTitle) +
+    (target === "linux" ? "&target=linux" : "");
 }
 
 /** True while APK_SERVICE_URL still holds the placeholder from the template. */
@@ -177,9 +185,21 @@ export function isServiceUrlPlaceholder(serverUrl) {
  * from editor-only data. That makes the web export the single source of
  * truth for the APK contents.
  */
+/**
+ * Windows jobs travel as ordinary "android" jobs, so the build service needs no
+ * change: the build repo sees this marker file and builds an .exe instead. The
+ * service then hands it back under the APK's name (we save it as .exe).
+ */
+export async function markAsWindowsBuild(blob) {
+  const zip = await JSZip.loadAsync(blob);
+  zip.file("realot-target.txt", "windows");
+  return zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+}
+
 export async function uploadWebExportForAndroid(blob, gameTitle, format, server, signal, target = "android") {
   if (!server || !server.serverUrl) throw new Error("No Android build server configured.");
   const cleanFormat = format === "pwa" ? "pwa" : "html";
+  if (target === "windows") blob = await markAsWindowsBuild(blob);
   const response = await fetch(androidExportEndpoint(gameTitle, server, target), {
     method: "POST",
     headers: androidExportHeaders(server, {
@@ -422,7 +442,7 @@ export function apkExportQuotaMessage() {
   const q = getApkExportQuota();
   if (q.remaining > 0) return "";
   return (
-    "Native export limit reached: " + q.limit + " APK/Linux exports every " + q.windowDays + " days. " +
+    "Native export limit reached: " + q.limit + " APK/Linux/Windows exports every " + q.windowDays + " days. " +
     "You can export again on " + new Date(q.nextAvailableAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) + ". " +
     "HTML5 and PWA exports are not limited."
   );
