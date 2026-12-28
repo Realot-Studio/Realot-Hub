@@ -21,7 +21,7 @@
  * RUNTIME-ONLY FILE.
  */
 
-import { COLLIDER_2D } from "../../components/Collider2D.js";
+import { COLLIDER_2D, cleanPolygonPoints, MIN_POLYGON_POINTS, MAX_POLYGON_POINTS } from "../../components/Collider2D.js";
 
 function _tag(err, kind) {
   err.kind = kind;
@@ -41,12 +41,12 @@ function _requireCollider(entity) {
 
 // The only members a script may assign. Everything else in
 // COLLIDER_MEMBERS is read-only (change it in the Inspector).
-const COLLIDER_WRITABLE = new Set(["isTrigger", "rotation", "oneWayDirection"]);
+const COLLIDER_WRITABLE = new Set(["isTrigger", "rotation", "oneWayDirection", "points"]);
 
 const COLLIDER_MEMBERS = new Set([
   "shape", "width", "height", "radius", "capsuleHalfHeight",
   "capsuleRadius", "offset", "rotation", "isTrigger", "isOneWayPlatform", "oneWayDirection", "friction", "restitution",
-  "density", "layer", "mask", "isColliding",
+  "density", "layer", "mask", "isColliding", "points",
 ]);
 
 export function createColliderAPI(entity, scriptApi) {
@@ -60,6 +60,16 @@ export function createColliderAPI(entity, scriptApi) {
     get offset() {
       const c = _requireCollider(entity);
       return { x: c.offsetX, y: c.offsetY };
+    },
+    /** Polygon points, local {x, y}. Returns a copy: assign a whole new
+     *  array of 3 to 15 points to change the shape. */
+    get points() { return _requireCollider(entity).polygonPoints.map((p) => ({ x: p.x, y: p.y })); },
+    set points(v) {
+      if (!Array.isArray(v) || v.length < MIN_POLYGON_POINTS || v.length > MAX_POLYGON_POINTS ||
+          v.some((p) => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+        throw new Error("this.collider.points needs 3 to 15 points like { x: 0, y: 0 }.");
+      }
+      _requireCollider(entity).polygonPoints = cleanPolygonPoints(v);
     },
     /** Degrees. Rotates ONLY the collider (about its own centre, on top of
      *  the entity's rotation); the sprite / shape you see does not turn. */

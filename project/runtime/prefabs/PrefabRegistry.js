@@ -38,7 +38,8 @@
  * RUNTIME-ONLY FILE.
  */
 
-import { serializeEntity, instantiateEntity } from "../scene/SceneSerializer.js";
+import { syncHierarchy } from "../core/Hierarchy.js";
+import { serializeEntity, serializeTree, instantiateEntity } from "../scene/SceneSerializer.js";
 import { getSpriteAsset } from "../assets/AssetRegistry.js";
 import { SPRITE_RENDERER } from "../components/SpriteRenderer.js";
 
@@ -58,14 +59,14 @@ let _nextPrefabId = 1;
  * @param {string} [name] display name; defaults to the entity's own name
  * @returns {{id:string, name:string, sceneData:object}}
  */
-export function createPrefabFromEntity(entity, name) {
+export function createPrefabFromEntity(entity, name, world) {
   const id = "prefab" + _nextPrefabId++;
   // serializeEntity() already deep-copies component data (object
   // spreads, see SceneSerializer.js), so later live edits to `entity`
   // can never reach back and corrupt this catalogue entry — same
   // "the catalogue owns an independent copy" guarantee AssetRegistry
   // gives sprite/audio records.
-  const sceneData = serializeEntity(entity);
+  const sceneData = world ? serializeTree(world, entity) : serializeEntity(entity);
   // folderId is a Hierarchy-panel placement detail of the SOURCE
   // entity, not part of what the prefab actually represents — every
   // future instance should default to "not in any folder" rather than
@@ -170,6 +171,7 @@ export function instantiatePrefab(world, prefabId, nameOverride) {
   const record = _prefabs.get(prefabId);
   if (!record) return null;
   const entity = instantiateEntity(world, record.sceneData, nameOverride);
+  syncHierarchy(world);
   // instantiateEntity() doesn't know about prefabs at all (it's a
   // generic entity-from-serialized-data hydrator shared with copy/
   // paste) — linking is this call site's job, done AFTER hydration so

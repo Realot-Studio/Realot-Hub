@@ -108,6 +108,30 @@ function rapierBodyType(RAPIER, bodyType) {
   }
 }
 
+/** Convex outlines become one hull; concave ones are split into convex
+ *  pieces so notches stay open. */
+function polygonColliderDesc(RAPIER, points) {
+  const flat = new Float32Array(points.flatMap((p) => [p.x, p.y]));
+  let turn = 0;
+  let concave = false;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const c = points[(i + 2) % points.length];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(cross) < 1e-9) continue;
+    if (turn && Math.sign(cross) !== turn) concave = true;
+    turn = turn || Math.sign(cross);
+  }
+  if (!turn) return null;
+  if (concave) {
+    const edges = new Uint32Array(points.flatMap((_, i) => [i, (i + 1) % points.length]));
+    const desc = RAPIER.ColliderDesc.convexDecomposition(flat, edges);
+    if (desc) return desc;
+  }
+  return RAPIER.ColliderDesc.convexHull(flat);
+}
+
 export class PhysicsWorld {
   constructor() {
     /** @type {any} Rapier is loaded from the checked-in browser bundle. */
@@ -2252,7 +2276,7 @@ export class PhysicsWorld {
       const targetY = rb._scriptPositionTargetY;
       if (targetX !== null && targetY !== null && Number.isFinite(targetX) && Number.isFinite(targetY)) {
         handle.body.setTranslation({ x: targetX, y: targetY }, true);
-        if (effectiveBodyType === BodyType.DYNAMIC) {
+        if (effectiveBodyType === BodyType.DYNAMIC && !rb._keepVelocityOnMove) {
           // A teleport is a position SNAP, not a high-speed traversal —
           // without zeroing linvel, Rapier would otherwise still be
           // carrying whatever velocity the body had right before the
@@ -2271,7 +2295,16 @@ export class PhysicsWorld {
         // Rapier->Transform sync reading a stale value in between.
         transform.x = targetX;
         transform.y = targetY;
+        // One-shot: without this the body is pulled back here every step.
+        rb._scriptPositionTargetX = null;
+        rb._scriptPositionTargetY = null;
+        rb._keepVelocityOnMove = false;
       }
+    } else if (rb) {
+      rb._keepVelocityOnMove = false;
+      // A new or static body already uses the Transform position.
+      rb._scriptPositionTargetX = null;
+      rb._scriptPositionTargetY = null;
     }
     // One-shot: clear regardless of whether a teleport was actually
     // pending, so a body that starts as Static (or simulated=false, or
@@ -2449,8 +2482,8 @@ export class PhysicsWorld {
             (Number(cached.radius) || 0);
         } else if (cached.shape === ColliderShape.CIRCLE) {
           verticalExtent = Number(cached.radius) || 0;
-        } else if (cached.shape === ColliderShape.TRIANGLE) {
-          const points = Array.isArray(collider?.trianglePoints) ? collider.trianglePoints : [];
+        } else if (cached.shape === ColliderShape.POLYGON) {
+          const points = Array.isArray(collider?.polygonPoints) ? collider.polygonPoints : [];
           let maxY = 0;
           for (const point of points) {
             const px = (Number(point?.x) || 0) * scaleX;
@@ -2529,9 +2562,9 @@ export class PhysicsWorld {
       };
     }
 
-    if (collider.shape === ColliderShape.TRIANGLE) {
+    if (collider.shape === ColliderShape.POLYGON) {
       let best = { x: rox, y: roy, dot: -Infinity };
-      for (const p of (collider.trianglePoints || [])) {
+      for (const p of (collider.polygonPoints || [])) {
         const lx = (Number(p?.x) || 0) * sx;
         const ly = (Number(p?.y) || 0) * sy;
         const wx = rox + lx * c - ly * s;
@@ -3903,7 +3936,7 @@ export class PhysicsWorld {
       handle._sigRadius === collider.radius &&
       handle._sigCapsuleRadius === collider.capsuleRadius &&
       handle._sigCapsuleHalfHeight === collider.capsuleHalfHeight &&
-      handle._sigTrianglePoints === collider.trianglePoints &&
+      handle._sigPolygonPoints === collider.polygonPoints &&
       handle._sigIsTrigger === collider.isTrigger &&
       handle._sigIsOneWayPlatform === collider.isOneWayPlatform &&
       handle._sigOneWayDirection === collider.oneWayDirection &&
@@ -3956,21 +3989,14 @@ export class PhysicsWorld {
       desc = RAPIER.ColliderDesc.ball(Math.max(0.01, geo.radius));
     } else if (geo.shape === ColliderShape.CAPSULE) {
       desc = RAPIER.ColliderDesc.capsule(Math.max(0.01, geo.halfHeight), Math.max(0.01, geo.radius));
-    } else if (geo.shape === ColliderShape.TRIANGLE) {
+    } else if (geo.shape === ColliderShape.POLYGON) {
       // geo.localPoints are already scaled but NOT rotated/translated —
       // Rapier applies the parent body's rotation to them itself, and
       // .setTranslation() below applies the offset, exactly matching
       // how BOX/CIRCLE/CAPSULE already handle offset+rotation.
-      let [a, b, c] = geo.localPoints;
-      const area2 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-      if (area2 < 0) [b, c] = [c, b];
-      desc = RAPIER.ColliderDesc.convexHull(new Float32Array([
-        a.x, a.y,
-        b.x, b.y,
-        c.x, c.y
-      ]));
+      desc = polygonColliderDesc(this.RAPIER, geo.localPoints);
       if (!desc) {
-        throw new Error("Failed to build triangle convex hull collider");
+        throw new Error("Failed to build polygon collider: check that the points don't all lie on one line");
       }
     } else {
       desc = RAPIER.ColliderDesc.cuboid(Math.max(0.01, geo.halfWidth), Math.max(0.01, geo.halfHeight));
@@ -4044,7 +4070,7 @@ export class PhysicsWorld {
     handle._sigRadius = collider.radius;
     handle._sigCapsuleRadius = collider.capsuleRadius;
     handle._sigCapsuleHalfHeight = collider.capsuleHalfHeight;
-    handle._sigTrianglePoints = collider.trianglePoints;
+    handle._sigPolygonPoints = collider.polygonPoints;
     handle._sigIsTrigger = collider.isTrigger;
     handle._sigIsOneWayPlatform = collider.isOneWayPlatform;
     handle._sigOneWayDirection = collider.oneWayDirection;
@@ -4078,7 +4104,7 @@ export class PhysicsWorld {
     const cacheHalfHeight = geo.halfHeight != null ? geo.halfHeight : (geo.radius != null ? geo.radius : 0);
     let cacheTopY = geo.centerY - cacheHalfHeight;
     let cacheBottomY = geo.centerY + cacheHalfHeight;
-    if (geo.shape === ColliderShape.TRIANGLE && Array.isArray(geo.worldPoints) && geo.worldPoints.length) {
+    if (geo.shape === ColliderShape.POLYGON && Array.isArray(geo.worldPoints) && geo.worldPoints.length) {
       cacheTopY = Math.min(...geo.worldPoints.map((p) => p.y));
       cacheBottomY = Math.max(...geo.worldPoints.map((p) => p.y));
     }

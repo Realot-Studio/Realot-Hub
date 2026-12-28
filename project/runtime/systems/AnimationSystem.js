@@ -140,8 +140,8 @@ export class AnimationSystem extends System {
    */
   _applyColliderOverride(collider, override) {
     for (const key of Object.keys(override)) {
-      if (key === "trianglePoints" && Array.isArray(override.trianglePoints)) {
-        collider.trianglePoints = override.trianglePoints.map((p) => ({ x: p.x, y: p.y }));
+      if (key === "polygonPoints" && Array.isArray(override.polygonPoints)) {
+        collider.polygonPoints = override.polygonPoints.map((p) => ({ x: p.x, y: p.y }));
       } else {
         collider[key] = override[key];
       }

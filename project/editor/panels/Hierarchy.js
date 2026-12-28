@@ -47,6 +47,16 @@ export function renderHierarchy() {
   // user had already manually expanded the right folder.
   const matches = (e) => e.name.toLowerCase().includes(filterText);
   const matchingIds = isFiltering ? new Set(allEntities.filter(matches).map((e) => e.id)) : null;
+  // A match inside a child keeps its parents visible.
+  if (isFiltering) {
+    for (const e of allEntities.filter(matches)) {
+      let cur = e;
+      while (cur && cur.parentId) {
+        matchingIds.add(cur.parentId);
+        cur = world.getEntity(cur.parentId);
+      }
+    }
+  }
 
   // Folder ids that contain a match somewhere inside them (directly or
   // via a nested sub-folder) — computed once up front so the recursive
@@ -65,7 +75,7 @@ export function renderHierarchy() {
       }
     };
     for (const e of allEntities) {
-      if (matchingIds.has(e.id) && e.folderId) markAncestors(e.folderId);
+      if (matchingIds.has(e.id) && !e.parentId && e.folderId) markAncestors(e.folderId);
     }
     for (const f of folders) {
       if (f.name.toLowerCase().includes(filterText)) markAncestors(f.id);
@@ -83,29 +93,37 @@ export function renderHierarchy() {
     // Highlights every row being dragged together, not just the one the
     // drag started on — see EditorState.draggingEntityIds' doc comment.
     const isDragging = editorState.draggingEntityIds.includes(e.id);
+    const children = allEntities.filter((c) => c.parentId === e.id);
+    const expanded = isFiltering || !editorState.collapsedEntityIds.has(e.id);
+    const chevron = children.length
+      ? '<span class="entity-chevron" data-action="toggle-entity-children" data-id="' + e.id + '">' +
+        icon(expanded ? "chevrondown" : "chevronright", 10) + "</span>"
+      : '<span class="entity-chevron"></span>';
     return (
       '<div class="entity-row' +
       (editorState.selectedIds.includes(e.id) ? " selected" : "") +
       (isDragging ? " dragging" : "") +
       '" style="padding-left:' +
-      (20 + depth * 14) +
+      (8 + depth * 14) +
       'px" draggable="true" data-action="select-entity" data-drag-role="hierarchy-entity-row" data-id="' +
       e.id +
       '">' +
       '<div class="entity-inner">' +
+      chevron +
       '<span class="entity-icon">' +
       icon(entityIconName(e), 11) +
       "</span>" +
       '<span class="entity-name">' +
       escapeAttr(e.name) +
       "</span>" +
-      "</div></div>"
+      "</div></div>" +
+      (expanded ? children.map((c) => renderEntityRow(c, depth + 1)).join("") : "")
     );
   }
 
   function renderFolderRow(folder, depth) {
     const childFolders = folders.filter((f) => f.parentId === folder.id);
-    const childEntities = allEntities.filter((e) => e.folderId === folder.id);
+    const childEntities = allEntities.filter((e) => !e.parentId && e.folderId === folder.id);
 
     // While filtering, a folder with no match anywhere inside it (and
     // whose own name doesn't match) is skipped entirely rather than
@@ -167,7 +185,7 @@ export function renderHierarchy() {
   }
 
   const rootFolders = folders.filter((f) => !f.parentId);
-  const rootEntities = allEntities.filter((e) => !e.folderId);
+  const rootEntities = allEntities.filter((e) => !e.parentId && !e.folderId);
 
   return (
     '<div class="hierarchy-panel">' +

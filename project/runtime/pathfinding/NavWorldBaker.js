@@ -41,15 +41,6 @@ function pointSegmentDistanceSquared(px, py, ax, ay, bx, by) {
   return (px - qx) ** 2 + (py - qy) ** 2;
 }
 
-function pointInTriangle(px, py, a, b, c) {
-  const d1 = (px - b.x) * (a.y - b.y) - (a.x - b.x) * (py - b.y);
-  const d2 = (px - c.x) * (b.y - c.y) - (b.x - c.x) * (py - c.y);
-  const d3 = (px - a.x) * (c.y - a.y) - (c.x - a.x) * (py - a.y);
-  const hasNeg = d1 < -1e-9 || d2 < -1e-9 || d3 < -1e-9;
-  const hasPos = d1 > 1e-9 || d2 > 1e-9 || d3 > 1e-9;
-  return !(hasNeg && hasPos);
-}
-
 /**
  * The obstacle's own footprint along its NARROWER axis, in world units —
  * used to decide whether it's big enough to matter for walking (see
@@ -68,8 +59,9 @@ function geometryFootprint(geo) {
   // for "how substantial is this shape", same spirit as the box case.
   const points = geo.worldPoints || [];
   if (points.length >= 3) {
-    const edge = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
-    return Math.min(edge(points[0], points[1]), edge(points[1], points[2]), edge(points[2], points[0]));
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
   }
   return Infinity; // unknown shape — never filtered out by size
 }
@@ -152,11 +144,15 @@ function pointInPaddedShape(px, py, geo, pad) {
 
   const points = geo.worldPoints || [];
   if (points.length >= 3) {
-    if (pointInTriangle(px, py, points[0], points[1], points[2])) return true;
+    let inside = false;
     const r2 = pad * pad;
-    return pointSegmentDistanceSquared(px, py, points[0].x, points[0].y, points[1].x, points[1].y) <= r2 ||
-      pointSegmentDistanceSquared(px, py, points[1].x, points[1].y, points[2].x, points[2].y) <= r2 ||
-      pointSegmentDistanceSquared(px, py, points[2].x, points[2].y, points[0].x, points[0].y) <= r2;
+    for (let n = 0, m = points.length - 1; n < points.length; m = n++) {
+      const a = points[n];
+      const b = points[m];
+      if ((a.y > py) !== (b.y > py) && px < ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+      if (pointSegmentDistanceSquared(px, py, a.x, a.y, b.x, b.y) <= r2) return true;
+    }
+    return inside;
   }
   return false;
 }

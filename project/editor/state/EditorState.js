@@ -27,6 +27,10 @@ export const editorState = {
   game: null,
 
   activeTool: "translate",
+  /** Move gizmo axes: "local" follows the object's rotation, "global" the world. */
+  gizmoSpace: "local",
+  /** @type {Set<string>} entity ids collapsed in the Hierarchy. */
+  collapsedEntityIds: new Set(),
   selectedId: null,
   /** @type {string[]} ids of ALL selected entities (multi-select).
    *  selectedId is the PRIMARY (last-clicked) — the one the Inspector

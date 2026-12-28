@@ -145,7 +145,7 @@ export async function runMcpProjectTool(name, params = {}) {
       const target = entity(params.id);
       if (target.prefabId && getPrefab(target.prefabId)) throw new Error("'" + target.name + "' is already a prefab instance.");
       snapshotNow("scene");
-      const record = createPrefabFromEntity(target, params.name === undefined ? undefined : requireString(params.name, "name"));
+      const record = createPrefabFromEntity(target, params.name === undefined ? undefined : requireString(params.name, "name"), world());
       target.prefabId = record.id;
       target.prefabOverrides = {};
       changed("created prefab '" + record.name + "'");

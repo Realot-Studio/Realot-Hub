@@ -73,7 +73,7 @@ export function getColliderWorldGeometry(collider, transform) {
     return { shape: ColliderShape.CAPSULE, centerX, centerY, halfHeight, radius, rotationDeg };
   }
 
-  if (collider.shape === ColliderShape.TRIANGLE) {
+  if (collider.shape === ColliderShape.POLYGON) {
     // Rapier's ColliderDesc.triangle(a, b, c) takes points in the
     // collider's LOCAL space and applies the parent body's rotation
     // itself — so the "local" points here are only scaled, NOT
@@ -84,7 +84,7 @@ export function getColliderWorldGeometry(collider, transform) {
     // own to rely on.
     const cos = Math.cos(shapeAngleRad);
     const sin = Math.sin(shapeAngleRad);
-    const localPoints = collider.trianglePoints.map((p) => ({
+    const localPoints = collider.polygonPoints.map((p) => ({
       x: p.x * transform.scaleX,
       y: p.y * transform.scaleY,
     }));
@@ -92,7 +92,7 @@ export function getColliderWorldGeometry(collider, transform) {
       x: centerX + (p.x * cos - p.y * sin),
       y: centerY + (p.x * sin + p.y * cos),
     }));
-    return { shape: ColliderShape.TRIANGLE, centerX, centerY, localPoints, worldPoints, rotationDeg };
+    return { shape: ColliderShape.POLYGON, centerX, centerY, localPoints, worldPoints, rotationDeg };
   }
 
   const halfWidth = (collider.width * Math.abs(transform.scaleX)) / 2;

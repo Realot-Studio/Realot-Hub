@@ -185,10 +185,10 @@ function updateAnimationClip(params) {
         }
         if (typeof defaultValue === "boolean" && typeof value !== "boolean") throw new Error("collider_override." + key + " must be true or false.");
         if (key === "shape" && !Object.values(ColliderShape).includes(value)) throw new Error("collider_override.shape is not a supported collider shape.");
-        if (key === "trianglePoints") {
-          if (!Array.isArray(value) || value.length !== 3 || value.some((point) =>
+        if (key === "polygonPoints") {
+          if (!Array.isArray(value) || value.length < 3 || value.length > 15 || value.some((point) =>
             !point || typeof point !== "object" || !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
-            throw new Error("collider_override.trianglePoints must contain exactly three finite {x, y} points.");
+            throw new Error("collider_override.polygonPoints must contain 3 to 15 finite {x, y} points.");
           }
         }
       }

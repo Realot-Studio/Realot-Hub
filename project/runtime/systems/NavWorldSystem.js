@@ -162,8 +162,8 @@ export class NavWorldSystem extends System {
       const rigidbody = entity.getComponent(RIGIDBODY_2D);
       if (rigidbody && rigidbody.bodyType !== BodyType.STATIC) continue;
       const q = (value) => Math.round((Number(value) || 0) * 10000) / 10000;
-      const triangle = Array.isArray(c.trianglePoints)
-        ? c.trianglePoints.map((p) => `${q(p.x)},${q(p.y)}`).join(";")
+      const triangle = Array.isArray(c.polygonPoints)
+        ? c.polygonPoints.map((p) => `${q(p.x)},${q(p.y)}`).join(";")
         : "";
       sig += entity.id + ":" + c.shape + ":" +
         q(t.x) + "," + q(t.y) + "," + q(t.rotation || 0) + "," + q(t.scaleX) + "," + q(t.scaleY) + ":" +

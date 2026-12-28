@@ -9,6 +9,7 @@
  * RUNTIME-ONLY FILE.
  */
 
+import { syncHierarchy, poseOf } from "./Hierarchy.js";
 import { Entity, resetEntityIdCounter, setEntityIdCounter } from "./Entity.js";
 
 export class World {
@@ -210,7 +211,61 @@ export class World {
   }
 
   destroyEntity(id) {
+    // Destroying a parent destroys its children too.
+    for (const child of this.getDescendants(id)) this.entities.delete(child.id);
     return this.entities.delete(id);
+  }
+
+  getChildren(id) {
+    return this.getAllEntities().filter((e) => e.parentId === id);
+  }
+
+  /** Every child, grandchild, ... of an entity, parents first. */
+  getDescendants(id) {
+    const out = [];
+    const seen = new Set([id]);
+    const queue = [id];
+    while (queue.length) {
+      const pid = queue.shift();
+      for (const e of this.entities.values()) {
+        if (e.parentId !== pid || seen.has(e.id)) continue;
+        seen.add(e.id);
+        out.push(e);
+        queue.push(e.id);
+      }
+    }
+    return out;
+  }
+
+  /** True if `ancestorId` is a parent (at any depth) of `id`. */
+  isAncestor(ancestorId, id) {
+    const seen = new Set();
+    let cur = this.getEntity(id);
+    while (cur && cur.parentId && !seen.has(cur.id)) {
+      if (cur.parentId === ancestorId) return true;
+      seen.add(cur.id);
+      cur = this.getEntity(cur.parentId);
+    }
+    return false;
+  }
+
+  /**
+   * Parents `childId` under `parentId` (null = unparent). World position is
+   * kept. Refuses cycles. Returns true if the parent changed.
+   */
+  setParent(childId, parentId) {
+    const child = this.getEntity(childId);
+    if (!child) return false;
+    const next = parentId || null;
+    if (next) {
+      if (next === childId || !this.getEntity(next) || this.isAncestor(childId, next)) return false;
+    }
+    if (child.parentId === next) return false;
+    syncHierarchy(this);
+    child.parentId = next;
+    child._parentPose = next ? poseOf(this.getEntity(next)) : null;
+    child._parentOff = next ? !this.getEntity(next).active : false;
+    return true;
   }
 
   /**
@@ -240,7 +295,9 @@ export class World {
    * @param {string} id
    */
   queueDestroy(id) {
-    if (this.entities.has(id)) this._pendingDestroy.add(id);
+    if (!this.entities.has(id)) return;
+    this._pendingDestroy.add(id);
+    for (const child of this.getDescendants(id)) this._pendingDestroy.add(child.id);
   }
 
   /**
@@ -381,11 +438,18 @@ export class World {
    * @param {number} dt seconds since last tick
    */
   update(dt) {
+    // Children follow parents before the systems run and after each one, so
+    // physics and rendering always see up-to-date positions.
+    const parented = this.getAllEntities().some((e) => e.parentId);
+    const follow = parented ? () => syncHierarchy(this, { physics: true }) : () => {};
+    follow();
     // Fast path — identical to the old unconditional loop, just no
     // timing overhead at all when profiling is off (the common case).
     if (!this.profilingEnabled) {
       for (const system of this.systems) {
-        if (typeof system.update === "function") system.update(this, dt);
+        if (typeof system.update !== "function") continue;
+        system.update(this, dt);
+        follow();
       }
       return;
     }
@@ -400,6 +464,7 @@ export class World {
       const label = (system.constructor && system.constructor.name) || "System";
       const start = performance.now();
       system.update(this, dt);
+      follow();
       const ms = performance.now() - start;
       times.push({ name: label, ms });
       this._profileAccum.set(label, (this._profileAccum.get(label) || 0) + ms);

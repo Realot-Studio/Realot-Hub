@@ -19,7 +19,10 @@ export class Entity {
     this.id = "e" + (_nextEntityId++);
     this.name = name || "GameObject";
     this.tag = tag || "Untagged";
-    this.active = true;
+    /** The object's own checkbox. `active` also accounts for parents. */
+    this.activeSelf = true;
+    /** Set by core/Hierarchy.js when any parent is inactive. */
+    this._parentOff = false;
 
     /**
      * @type {string|null} id of the Hierarchy folder (see
@@ -36,6 +39,9 @@ export class Entity {
      * entity into a folder never changes its Transform.
      */
     this.folderId = null;
+
+    /** @type {string|null} id of this entity's parent (see core/Hierarchy.js). */
+    this.parentId = null;
 
     /**
      * @type {string|null} id of the prefab (see PrefabRegistry.js) this
@@ -67,6 +73,14 @@ export class Entity {
 
     /** @type {Map<string, object>} componentType -> component instance */
     this.components = new Map();
+  }
+
+  get active() {
+    return this.activeSelf && !this._parentOff;
+  }
+
+  set active(value) {
+    this.activeSelf = !!value;
   }
 
   addComponent(typeName, component) {

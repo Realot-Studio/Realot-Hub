@@ -39,7 +39,7 @@ import { TEXT_INPUT, TextInput } from "../../runtime/components/TextInput.js";
 import { JOYSTICK, Joystick } from "../../runtime/components/Joystick.js";
 import { RIGIDBODY_2D, Rigidbody2D } from "../../runtime/components/Rigidbody2D.js";
 import { JOINT_2D, Joint2D } from "../../runtime/components/Joint2D.js";
-import { COLLIDER_2D, Collider2D, ColliderShape } from "../../runtime/components/Collider2D.js";
+import { COLLIDER_2D, Collider2D, ColliderShape, insertPolygonPoint, removePolygonPoint, longestPolygonEdge } from "../../runtime/components/Collider2D.js";
 import { CHARACTER_CONTROLLER, CharacterController } from "../../runtime/components/CharacterController.js";
 import { LIGHT, Light, LightType } from "../../runtime/components/Light.js";
 import { SHADOW_CASTER, ShadowCaster } from "../../runtime/components/ShadowCaster.js";
@@ -66,6 +66,7 @@ import { importSpriteFiles, getSpriteAsset, getAudioAsset, importAudioFiles, reg
 import { syncBackgroundColorLive, switchScene, syncAfterExternalSceneChange, requestSceneViewportRedraw } from "../viewport/SceneViewport.js";
 import { setPlayWindowPaused } from "../viewport/PlayWindow.js";
 import { serializeEntity, instantiateEntity } from "../../runtime/scene/SceneSerializer.js";
+import { syncHierarchy, primeHierarchy, setLocal } from "../../runtime/core/Hierarchy.js";
 import { SCRIPT, Script } from "../../runtime/components/Script.js";
 import { getInspectableVars, coerceInspectValue } from "../../runtime/scripting/InspectSyntax.js";
 import { createScript, getScriptSource } from "../scripting/ScriptStorage.js";
@@ -288,7 +289,7 @@ function _sizedColliderDefaults(entity) {
         radius: shortSide / 2,
         capsuleRadius: shortSide / 4,
         capsuleHalfHeight: Math.max(1, h / 2 - shortSide / 4),
-        trianglePoints: [
+        polygonPoints: [
           { x: -w / 2, y: h / 2 },
           { x: w / 2, y: h / 2 },
           { x: 0, y: -h / 2 },
@@ -300,13 +301,14 @@ function _sizedColliderDefaults(entity) {
   const shapeRenderer = entity.getComponent(SHAPE_RENDERER);
   if (shapeRenderer) {
     return {
-      shape: shapeRenderer.shapeType === ShapeType.SQUARE ? ColliderShape.BOX : shapeRenderer.shapeType,
+      shape: shapeRenderer.shapeType === ShapeType.SQUARE ? ColliderShape.BOX
+        : shapeRenderer.shapeType === ShapeType.TRIANGLE ? ColliderShape.POLYGON : shapeRenderer.shapeType,
       width: shapeRenderer.width,
       height: shapeRenderer.height,
       radius: shapeRenderer.radius,
       capsuleRadius: shapeRenderer.capsuleRadius,
       capsuleHalfHeight: shapeRenderer.capsuleHalfHeight,
-      trianglePoints: shapeRenderer.trianglePoints.map((p) => ({ x: p.x, y: p.y })),
+      polygonPoints: shapeRenderer.trianglePoints.map((p) => ({ x: p.x, y: p.y })),
     };
   }
 
@@ -517,6 +519,40 @@ let _lastSceneClick = { id: null, time: 0 };
           render();
         }
         break;
+      case "polygon-add-point":
+      case "polygon-remove-point": {
+        const entity = editorState.world && editorState.world.getEntity(editorState.selectedId);
+        if (!entity) break;
+        const clipId = t.dataset.clip;
+        let target = entity.getComponent(COLLIDER_2D);
+        if (clipId) {
+          const anim = entity.getComponent(SPRITE_ANIMATION);
+          const clip = anim && anim.clips.find((c) => c.id === clipId);
+          target = clip && clip.colliderOverride;
+        }
+        if (!target || !target.polygonPoints) break;
+        const points = target.polygonPoints;
+        const next = action === "polygon-add-point"
+          ? insertPolygonPoint(points, longestPolygonEdge(points))
+          : removePolygonPoint(points, t.dataset.index === undefined ? points.length - 1 : Number(t.dataset.index));
+        if (!next) break;
+        snapshotNow(clipId ? "anim" : "scene");
+        target.polygonPoints = next;
+        render();
+        break;
+      }
+      case "toggle-gizmo-space": {
+        editorState.gizmoSpace = editorState.gizmoSpace === "global" ? "local" : "global";
+        render();
+        break;
+      }
+      case "toggle-entity-children": {
+        const set = editorState.collapsedEntityIds;
+        if (set.has(t.dataset.id)) set.delete(t.dataset.id);
+        else set.add(t.dataset.id);
+        render();
+        break;
+      }
       case "select-entity": {
         // Ctrl/Cmd toggles a row, Shift selects a range (rules in SelectionLogic.js).
         const visible = Array.prototype.map.call(
@@ -1089,7 +1125,7 @@ let _lastSceneClick = { id: null, time: 0 };
           break;
         }
         snapshotNow("scene");
-        const record = createPrefabFromEntity(entity);
+        const record = createPrefabFromEntity(entity, undefined, editorState.world);
         entity.prefabId = record.id;
         entity.prefabOverrides = {};
         pushLog("log", "Created prefab '" + record.name + "' from '" + entity.name + "'.");
@@ -1337,8 +1373,8 @@ let _lastSceneClick = { id: null, time: 0 };
           snapshotNow("scene");
           // One object: flip it. Several: if they all agree, flip them all; if they
           // differ (the box shows a dash), a click turns them all on.
-          const allSame = targets.every((en) => en.active === targets[0].active);
-          const next = targets.length > 1 && !allSame ? true : !targets[0].active;
+          const allSame = targets.every((en) => en.activeSelf === targets[0].activeSelf);
+          const next = targets.length > 1 && !allSame ? true : !targets[0].activeSelf;
           targets.forEach((en) => { en.active = next; });
         }
         render();
@@ -2496,7 +2532,9 @@ case "select-scene-file": {
     // refuse the whole delete rather than silently leaving the scene
     // camera-less. Entities NOT carrying a Camera still get through
     // untouched by this check.
-    const camerasBeingDeleted = ids.filter((id) => {
+    const doomedIds = new Set(ids);
+    for (const id of ids) for (const c of world.getDescendants(id)) doomedIds.add(c.id);
+    const camerasBeingDeleted = Array.from(doomedIds).filter((id) => {
       const ent = world.getEntity(id);
       return ent && ent.hasComponent(CAMERA);
     }).length;
@@ -2537,6 +2575,7 @@ case "select-scene-file": {
     if (!window.confirm(buildClearSceneMessage(active ? active.name : "this scene", doomed.length, folders))) return;
 
     snapshotNow("scene");
+    if (keep) world.setParent(keep.id, null);
     for (const en of doomed) world.destroyEntity(en.id);
     // Folders go one at a time: deleting a folder moves whatever is inside it (here, at most the
     // kept Camera) up a level, so nothing is left pointing at a folder that no longer exists.
@@ -2635,10 +2674,16 @@ case "select-scene-file": {
 
   function _copySelection() {
     const ids = _liveSelectionIds();
-    _clipboard = ids
+    const world = editorState.world;
+    syncHierarchy(world);
+    const all = new Set(ids);
+    for (const id of ids) for (const c of world.getDescendants(id)) all.add(c.id);
+    _clipboard = Array.from(all)
       .map((id) => {
-        const ent = editorState.world.getEntity(id);
-        return ent ? serializeEntity(ent) : null;
+        const ent = world.getEntity(id);
+        return ent
+          ? { ...serializeEntity(ent), sourceId: id, sourceParentId: ent.parentId, sourceScene: world.sceneName }
+          : null;
       })
       .filter(Boolean);
     if (_clipboard.length) pushLog("log", "Copied " + _clipboard.length + " object" + (_clipboard.length > 1 ? "s" : "") + ".");
@@ -2662,17 +2707,29 @@ case "select-scene-file": {
     snapshotNow("scene");
     const OFFSET = 24;
     const newIds = [];
+    const idMap = new Map();
+    const pasted = [];
     for (const data of _clipboard) {
       const isCamera = !!(data.components && data.components[CAMERA]);
       if (isCamera) {
         if (cameraBudget <= 0) continue;
         cameraBudget -= 1;
       }
-      const ent = instantiateEntity(editorState.world, data, data.name + " (Copy)");
+      // Children of a copied object keep their names.
+      const isChild = _clipboard.some((d) => d.sourceId === data.sourceParentId);
+      const ent = instantiateEntity(editorState.world, data, isChild ? data.name : data.name + " (Copy)");
+      idMap.set(data.sourceId, ent.id);
+      pasted.push({ ent, data });
       const t = ent.getComponent(TRANSFORM);
       if (t) { t.x += OFFSET; t.y += OFFSET; }
       newIds.push(ent.id);
     }
+    for (const { ent, data } of pasted) {
+      const sameScene = data.sourceScene === world.sceneName;
+      ent.parentId = idMap.get(data.sourceParentId) ||
+        (sameScene && world.getEntity(data.sourceParentId) ? data.sourceParentId : null);
+    }
+    primeHierarchy(world);
     pushLog("log", "Pasted " + newIds.length + " object" + (newIds.length > 1 ? "s" : "") + ".");
     _setSelection(newIds);
   }
@@ -2719,6 +2776,9 @@ case "select-scene-file": {
       e.stopPropagation();
       const rect = stage.getBoundingClientRect();
       a._dragBounds = { minX: a._geom.minX, minY: a._geom.minY, maxX: a._geom.maxX, maxY: a._geom.maxY };
+      // Edge dots and Alt/right-click are point add/remove, not drags.
+      const hid = h.getAttribute("data-anim-handle");
+      if (hid.startsWith("add") || (hid.startsWith("pt") && (e.altKey || e.button !== 0))) return;
       _animHandleDrag = {
         id: h.getAttribute("data-anim-handle"), ov, scale: a._geom.scale,
         left: rect.left, top: rect.top, minX: a._geom.minX, minY: a._geom.minY,
@@ -2728,6 +2788,30 @@ case "select-scene-file": {
     },
     true
   );
+  const editPreviewPolygon = (e) => {
+    const el = e.target.closest && e.target.closest("[data-anim-handle]");
+    if (!el) return;
+    const add = /^add(\d+)$/.exec(el.dataset.animHandle);
+    const point = /^pt(\d+)$/.exec(el.dataset.animHandle);
+    const remove = point && (e.type === "contextmenu" || e.altKey);
+    if (!(add && e.type === "pointerdown" && e.button === 0) && !remove) return;
+    const entity = editorState.world && editorState.world.getEntity(editorState.selectedId);
+    const anim = entity && entity.getComponent(SPRITE_ANIMATION);
+    const clipId = el.closest("[data-clip]") && el.closest("[data-clip]").dataset.clip;
+    const clip = anim && anim.clips.find((c) => c.id === clipId);
+    const ov = clip && clip.colliderOverride;
+    if (!ov || !ov.polygonPoints) return;
+    const next = add ? insertPolygonPoint(ov.polygonPoints, Number(add[1])) : removePolygonPoint(ov.polygonPoints, Number(point[1]));
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!next) return;
+    snapshotNow("anim");
+    ov.polygonPoints = next;
+    render();
+  };
+  document.addEventListener("pointerdown", editPreviewPolygon, true);
+  document.addEventListener("contextmenu", editPreviewPolygon, true);
+
   document.addEventListener("pointermove", (e) => {
     const d = _animHandleDrag;
     if (!d) return;
@@ -2744,12 +2828,14 @@ case "select-scene-file": {
     const r2 = (v) => Math.round(v * 100) / 100;
     const ox = ov.offsetX || 0;
     const oy = ov.offsetY || 0;
-    const tri = /^tri(\d)$/.exec(d.id);
+    const tri = /^pt(\d+)$/.exec(d.id);
     if (d.id === "move") {
       ov.offsetX = r2(d.ox0 + (e.clientX - d.sx) / d.scale);
       ov.offsetY = r2(d.oy0 + (e.clientY - d.sy) / d.scale);
-    } else if (tri && ov.trianglePoints) {
-      ov.trianglePoints[parseInt(tri[1], 10)] = { x: r2(lx - ox), y: r2(ly - oy) };
+    } else if (tri && ov.polygonPoints) {
+      // New array so the change is picked up by the physics rebuild check.
+      const i = parseInt(tri[1], 10);
+      ov.polygonPoints = ov.polygonPoints.map((p, n) => (n === i ? { x: r2(lx - ox), y: r2(ly - oy) } : p));
     } else if (d.id === "w+" || d.id === "w-") ov.width = Math.max(1, r2(2 * Math.abs(lx - ox)));
     else if (d.id === "h+" || d.id === "h-") ov.height = Math.max(1, r2(2 * Math.abs(ly - oy)));
     else if (d.id === "r") ov.radius = Math.max(0.5, r2(Math.abs(lx - ox)));
@@ -2902,6 +2988,11 @@ case "select-scene-file": {
     // R=Scale. Space toggles Play/Pause. These fire only when NOT
     // typing in an input/textarea (guarded by _typing above).
     const key = e.key.toLowerCase();
+    if (key === "x" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      editorState.gizmoSpace = editorState.gizmoSpace === "global" ? "local" : "global";
+      render();
+      return;
+    }
     if (key === "q") { editorState.activeTool = "pan"; render(); return; }
     if (key === "w") { editorState.activeTool = "translate"; render(); return; }
     if (key === "e") { editorState.activeTool = "rotate"; render(); return; }
@@ -3108,6 +3199,25 @@ case "select-scene-file": {
     }
   });
 
+  function _dragIds() {
+    return editorState.draggingEntityIds.length ? editorState.draggingEntityIds : [editorState.draggingEntityId];
+  }
+
+  /** Drops ids whose parent is also in the list, so a dragged family stays intact. */
+  function _topLevel(ids) {
+    return ids.filter((id) => !ids.some((other) => editorState.world.isAncestor(other, id)));
+  }
+
+  function _endHierDrag() {
+    if (_lastHierDropHighlight) {
+      _lastHierDropHighlight.classList.remove("drop-target");
+      _lastHierDropHighlight = null;
+    }
+    editorState.draggingEntityId = null;
+    editorState.draggingEntityIds = [];
+    editorState.draggingFolderId = null;
+  }
+
   document.addEventListener("dragover", (e) => {
     if (e.target.closest('[data-action="anim-frame-thumb"]')) {
       e.preventDefault(); // required for drop to fire on this target at all
@@ -3133,10 +3243,14 @@ case "select-scene-file": {
     }
     const overFolder = e.target.closest('[data-drag-role="hierarchy-folder-row"]');
     const overRoot = e.target.closest('[data-drag-role="hierarchy-root"]');
-    if ((overFolder || overRoot) && (editorState.draggingEntityId || editorState.draggingFolderId)) {
+    const overEntity = e.target.closest('[data-drag-role="hierarchy-entity-row"]');
+    const canParent = overEntity && editorState.draggingEntityId && editorState.world &&
+      !_dragIds().includes(overEntity.dataset.id) &&
+      !_dragIds().some((id) => editorState.world.isAncestor(id, overEntity.dataset.id));
+    if (canParent || ((overFolder || overRoot) && (editorState.draggingEntityId || editorState.draggingFolderId))) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
-      const highlightTarget = overFolder || overRoot;
+      const highlightTarget = canParent ? overEntity : overFolder || overRoot;
       highlightTarget.classList.add("drop-target");
       _lastHierDropHighlight = highlightTarget;
     }
@@ -3198,6 +3312,26 @@ case "select-scene-file": {
     // before root target) since a folder row's own drop area doesn't
     // overlap the root header at all, but keeping the same order as
     // dragover above for consistency.
+    // Drop onto another object: parent the dragged objects under it.
+    const hierEntityDropTarget = e.target.closest('[data-drag-role="hierarchy-entity-row"]');
+    if (hierEntityDropTarget && editorState.draggingEntityId && editorState.world) {
+      e.preventDefault();
+      const world = editorState.world;
+      const parentId = hierEntityDropTarget.dataset.id;
+      const ids = _topLevel(_dragIds()).filter(
+        (id) => id !== parentId && !world.isAncestor(id, parentId) &&
+          world.getEntity(id) && world.getEntity(id).parentId !== parentId
+      );
+      if (ids.length) {
+        snapshotNow("scene");
+        for (const id of ids) world.setParent(id, parentId);
+        editorState.collapsedEntityIds.delete(parentId);
+      }
+      _endHierDrag();
+      render();
+      return;
+    }
+
     const hierFolderDropTarget = e.target.closest('[data-drag-role="hierarchy-folder-row"]');
     if (hierFolderDropTarget && (editorState.draggingEntityId || editorState.draggingFolderId)) {
       e.preventDefault();
@@ -3209,7 +3343,10 @@ case "select-scene-file": {
       if (editorState.draggingEntityId && editorState.world) {
         snapshotNow("scene");
         const ids = editorState.draggingEntityIds.length ? editorState.draggingEntityIds : [editorState.draggingEntityId];
-        for (const id of ids) editorState.world.moveEntityToFolder(id, targetFolderId);
+        for (const id of _topLevel(ids)) {
+          editorState.world.setParent(id, null);
+          editorState.world.moveEntityToFolder(id, targetFolderId);
+        }
       } else if (editorState.draggingFolderId && editorState.world) {
         snapshotNow("scene");
         editorState.world.moveHierarchyFolder(editorState.draggingFolderId, targetFolderId);
@@ -3231,7 +3368,10 @@ case "select-scene-file": {
       if (editorState.draggingEntityId && editorState.world) {
         snapshotNow("scene");
         const ids = editorState.draggingEntityIds.length ? editorState.draggingEntityIds : [editorState.draggingEntityId];
-        for (const id of ids) editorState.world.moveEntityToFolder(id, null);
+        for (const id of _topLevel(ids)) {
+          editorState.world.setParent(id, null);
+          editorState.world.moveEntityToFolder(id, null);
+        }
       } else if (editorState.draggingFolderId && editorState.world) {
         snapshotNow("scene");
         editorState.world.moveHierarchyFolder(editorState.draggingFolderId, null);
@@ -3369,6 +3509,20 @@ case "select-scene-file": {
       // displayed value and any other UI that reflects the color.
       if (e.target.type === "color") syncBackgroundColorLive();
     }
+  });
+
+  // Inspector "Local pos / Local rot" fields of a child object.
+  document.addEventListener("change", (e) => {
+    const key = e.target.dataset && e.target.dataset.local;
+    const world = editorState.world;
+    if (!key || !world) return;
+    const entity = world.getEntity(editorState.selectedId);
+    const value = parseFloat(e.target.value);
+    if (!entity || !Number.isFinite(value)) return;
+    syncHierarchy(world);
+    snapshotNow("scene");
+    setLocal(world, entity, { [key]: value });
+    render();
   });
 
   document.addEventListener("change", (e) => {
@@ -3893,9 +4047,9 @@ function applyFieldChange(field, inputEl) {
       if (!clip || !clip.colliderOverride) return;
       const value =
         inputEl.type === "checkbox" ? inputEl.checked : inputEl.type === "number" ? parseFloat(inputEl.value) || 0 : inputEl.value;
-      const tpm = prop.match(/^trianglePoints\.(\d)\.(x|y)$/);
+      const tpm = prop.match(/^polygonPoints\.(\d+)\.(x|y)$/);
       if (tpm) {
-        const pts = clip.colliderOverride.trianglePoints;
+        const pts = clip.colliderOverride.polygonPoints;
         const i = parseInt(tpm[1], 10);
         if (pts && pts[i]) pts[i] = { ...pts[i], [tpm[2]]: parseFloat(inputEl.value) || 0 };
         return;
@@ -3922,8 +4076,8 @@ function applyFieldChange(field, inputEl) {
           else if (value === ColliderShape.CAPSULE) {
             clip.colliderOverride.capsuleRadius = sized.capsuleRadius;
             clip.colliderOverride.capsuleHalfHeight = sized.capsuleHalfHeight;
-          } else if (value === ColliderShape.TRIANGLE) {
-            clip.colliderOverride.trianglePoints = sized.trianglePoints;
+          } else if (value === ColliderShape.POLYGON) {
+            clip.colliderOverride.polygonPoints = sized.polygonPoints;
           } else {
             clip.colliderOverride.width = sized.width;
             clip.colliderOverride.height = sized.height;
@@ -4227,8 +4381,8 @@ function applyFieldChange(field, inputEl) {
         else if (value === ColliderShape.CAPSULE) {
           component.capsuleRadius = sized.capsuleRadius;
           component.capsuleHalfHeight = sized.capsuleHalfHeight;
-        } else if (value === ColliderShape.TRIANGLE) {
-          component.trianglePoints = sized.trianglePoints;
+        } else if (value === ColliderShape.POLYGON) {
+          component.polygonPoints = sized.polygonPoints;
         } else {
           component.width = sized.width;
           component.height = sized.height;

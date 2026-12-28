@@ -351,7 +351,7 @@ function _renderPreviewStage(entity, clip, frame, thumb) {
 
   let overlayHtml = "";
   if (source && colliderBounds) {
-    overlayHtml = _renderColliderOverlay(source, colliderBounds, minX, minY, scale, !!clip.colliderOverride);
+    overlayHtml = _renderColliderOverlay(source, colliderBounds, minX, minY, scale, !!clip.colliderOverride, clip.id);
   }
 
   return (
@@ -385,8 +385,8 @@ function _colliderLocalBounds(source) {
     const hh = source.capsuleHalfHeight;
     return { minX: ox - r, maxX: ox + r, minY: oy - (hh + r), maxY: oy + (hh + r) };
   }
-  if (source.shape === ColliderShape.TRIANGLE) {
-    const pts = source.trianglePoints || [];
+  if (source.shape === ColliderShape.POLYGON) {
+    const pts = source.polygonPoints || [];
     if (!pts.length) return { minX: ox, maxX: ox, minY: oy, maxY: oy };
     const xs = pts.map((p) => p.x + ox);
     const ys = pts.map((p) => p.y + oy);
@@ -405,7 +405,7 @@ function _colliderLocalBounds(source) {
  * drag edge/side handles to resize. All handle geometry uses the SAME
  * (originX, originY, scale) as the image, so it stays aligned at any zoom.
  */
-function _renderColliderOverlay(source, bounds, originX, originY, scale, editable) {
+function _renderColliderOverlay(source, bounds, originX, originY, scale, editable, clipId) {
   const color = source.isTrigger ? "#2dd4ff" : "#ff2d55";
   const ox = source.offsetX || 0;
   const oy = source.offsetY || 0;
@@ -416,17 +416,26 @@ function _renderColliderOverlay(source, bounds, originX, originY, scale, editabl
     "px;width:10px;height:10px;box-sizing:border-box;background:#fff;border:1.5px solid " + color +
     ";border-radius:2px;cursor:" + cursor + ';pointer-events:auto;z-index:3;touch-action:none;"></div>';
 
-  if (source.shape === ColliderShape.TRIANGLE) {
-    const pts = (source.trianglePoints || []).map((q) => ({ x: px(q.x + ox), y: py(q.y + oy) }));
+  if (source.shape === ColliderShape.POLYGON) {
+    const pts = (source.polygonPoints || []).map((q) => ({ x: px(q.x + ox), y: py(q.y + oy) }));
     const poly = pts.map((q) => q.x + "," + q.y).join(" ");
     return (
-      '<svg class="animpanel-collider-overlay" style="position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:3;" width="1" height="1">' +
+      '<svg data-clip="' + clipId + '" class="animpanel-collider-overlay" style="position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:3;" width="1" height="1">' +
       '<polygon points="' + poly + '" fill="' + color + '22" stroke="' + color + '" stroke-width="1.5" stroke-linejoin="round"' +
       (editable ? ' data-anim-handle="move" style="pointer-events:all;cursor:move;touch-action:none;"' : "") + "/>" +
+      (editable && pts.length < 15
+        ? pts
+            .map((q, i) => {
+              const n = pts[(i + 1) % pts.length];
+              return '<circle data-anim-handle="add' + i + '" cx="' + (q.x + n.x) / 2 + '" cy="' + (q.y + n.y) / 2 +
+                '" r="3.5" fill="' + color + '" style="pointer-events:all;cursor:copy;touch-action:none;"/>';
+            })
+            .join("")
+        : "") +
       pts
         .map((q, i) =>
           editable
-            ? '<circle data-anim-handle="tri' + i + '" cx="' + q.x + '" cy="' + q.y + '" r="5" fill="#fff" stroke="' + color +
+            ? '<circle data-anim-handle="pt' + i + '" cx="' + q.x + '" cy="' + q.y + '" r="5" fill="#fff" stroke="' + color +
               '" stroke-width="1.5" style="pointer-events:all;cursor:crosshair;touch-action:none;"/>'
             : '<circle cx="' + q.x + '" cy="' + q.y + '" r="3" fill="#fff" stroke="' + color + '" stroke-width="1.5"/>'
         )
@@ -506,19 +515,24 @@ function _renderColliderOverrideSection(clip) {
               numInput("Radius", ov.capsuleRadius, f("capsuleRadius")) +
               "</div>"
           )
-        : ov.shape === ColliderShape.TRIANGLE
-        ? [0, 1, 2]
-            .map((i) => {
-              const q = (ov.trianglePoints && ov.trianglePoints[i]) || { x: 0, y: 0 };
-              return row(
+        : ov.shape === ColliderShape.POLYGON
+        ? (ov.polygonPoints || [])
+            .map((q, i) =>
+              row(
                 "Point " + (i + 1),
                 '<div style="display:flex;gap:4px;width:100%;">' +
-                  numInput("X", q.x, f("trianglePoints." + i + ".x")) +
-                  numInput("Y", q.y, f("trianglePoints." + i + ".y")) +
+                  numInput("X", q.x, f("polygonPoints." + i + ".x")) +
+                  numInput("Y", q.y, f("polygonPoints." + i + ".y")) +
+                  '<button class="tool-btn polygon-btn" title="Remove point" data-action="polygon-remove-point" data-clip="' + clip.id + '" data-index="' + i + '">-</button>' +
                   "</div>"
-              );
-            })
-            .join("")
+              )
+            )
+            .join("") +
+          row(
+            "Points",
+            '<button class="tool-btn polygon-btn" data-action="polygon-add-point" data-clip="' + clip.id + '">+ Add point</button> ' +
+              (ov.polygonPoints || []).length + " / 15"
+          )
         : row(
             "Size",
             '<div style="display:flex;gap:4px;width:100%;">' +

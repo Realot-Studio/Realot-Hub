@@ -108,6 +108,7 @@ function esc(v) {
 }
 import { editorState } from "../state/EditorState.js";
 import { TRANSFORM } from "../../runtime/components/Transform.js";
+import { getLocal } from "../../runtime/core/Hierarchy.js";
 import { CAMERA, CameraAspectMode, ScalingMode } from "../../runtime/components/Camera.js";
 import { SPRITE_RENDERER } from "../../runtime/components/SpriteRenderer.js";
 import { SHAPE_RENDERER, ShapeType } from "../../runtime/components/ShapeRenderer.js";
@@ -150,6 +151,17 @@ import { buildMultiInspectorHtml } from "./InspectorMulti.js";
 // special, so they get the same delete button any custom tag does.
 const BUILTIN_TAGS = new Set(["Untagged"]);
 
+/** Editable position/rotation relative to the parent; only for child objects. */
+function localRows(world, entity) {
+  const local = world && getLocal(world, entity);
+  if (!local) return "";
+  const input = (label, key) =>
+    '<label class="local-field"><span>' + label + '</span><input type="number" step="any" data-local="' + key +
+    '" value="' + Math.round(local[key] * 100) / 100 + '" /></label>';
+  return row("Local pos", '<div class="local-fields">' + input("X", "x") + input("Y", "y") + "</div>") +
+    row("Local rot", '<div class="local-fields">' + input("°", "rotation") + "</div>");
+}
+
 export function renderInspector() {
   const world = editorState.world;
   const entity = world ? world.getEntity(editorState.selectedId) : null;
@@ -189,7 +201,8 @@ function renderEntityInspector(entity) {
       "move",
       row("Position", vec3Input(transform.x, transform.y, transform.z, "Transform.position")) +
         row("Rotation", numInput("°", transform.rotation, "Transform.rotation")) +
-        row("Scale", vec2Input(transform.scaleX, transform.scaleY, "Transform.scale"))
+        row("Scale", vec2Input(transform.scaleX, transform.scaleY, "Transform.scale")) +
+        localRows(world, entity)
     );
   }
 
@@ -1475,9 +1488,9 @@ function renderEntityInspector(entity) {
                   numInput("Radius", ov.capsuleRadius, "SpriteAnimation.clipOverride." + currentClip.id + ".capsuleRadius") +
                   "</div>"
               )
-            : ov.shape === ColliderShape.TRIANGLE
+            : ov.shape === ColliderShape.POLYGON
             ? '<div class="static-body-note" style="padding:2px 0 6px;color:#8a93a0;font-size:10px;">' +
-              "Open this clip in the Animation panel to edit its triangle points."
+              "Open this clip in the Animation panel to edit its polygon points."
               + "</div>"
             : row(
                 "Size",
@@ -1609,11 +1622,17 @@ function renderEntityInspector(entity) {
               numInput("Radius", collider.capsuleRadius, "Collider2D.capsuleRadius") +
               "</div>"
           )
-        : collider.shape === ColliderShape.TRIANGLE
+        : collider.shape === ColliderShape.POLYGON
         ? row(
             "Points",
-            '<div class="static-body-note" style="color:#888;font-size:11px;line-height:1.4;">Drag the 3 yellow handles ' +
-              "directly in the Scene view to reshape.</div>"
+            '<div style="width:100%;">' +
+              '<div style="display:flex;gap:4px;align-items:center;">' +
+                '<button class="tool-btn polygon-btn" data-action="polygon-remove-point">-</button>' +
+                '<span>' + collider.polygonPoints.length + ' / 15</span>' +
+                '<button class="tool-btn polygon-btn" data-action="polygon-add-point">+</button>' +
+              "</div>" +
+              '<div class="static-body-note" style="color:#888;font-size:11px;line-height:1.4;">In the Scene view: drag a point, drag an edge dot to add one, Alt-click or right-click a point to remove it.</div>' +
+            "</div>"
           )
         : row(
             "Size",
@@ -2113,7 +2132,7 @@ function renderEntityInspector(entity) {
     '<div class="obj-header">' +
     '<div class="obj-header-row1">' +
     '<input type="checkbox"' +
-    (entity.active ? " checked" : "") +
+    (entity.activeSelf ? " checked" : "") +
     ' data-action="toggle-entity-active" />' +
     '<input type="text" class="obj-name-input" value="' +
     esc(entity.name) +

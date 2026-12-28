@@ -34,6 +34,8 @@ import { NavWorld2D, NAV_WORLD_2D } from "../components/NavWorld2D.js";
 import { NavAgent2D, NAV_AGENT_2D } from "../components/NavAgent2D.js";
 import { Script, SCRIPT } from "../components/Script.js";
 
+import { syncHierarchy, primeHierarchy, poseOf } from "../core/Hierarchy.js";
+
 export const COMPONENT_REGISTRY = {
   [TRANSFORM]: Transform,
   [CAMERA]: Camera,
@@ -67,6 +69,7 @@ export const COMPONENT_REGISTRY = {
  * @returns {object} plain JSON-serializable scene
  */
 export function serializeScene(world) {
+  syncHierarchy(world);
   return {
     sceneName: world.sceneName,
     // Hierarchy panel folders (see World.hierarchyFolders' doc comment)
@@ -80,8 +83,9 @@ export function serializeScene(world) {
       id: entity.id,
       name: entity.name,
       tag: entity.tag,
-      active: entity.active,
+      active: entity.activeSelf,
       folderId: entity.folderId,
+      parentId: entity.parentId,
       prefabId: entity.prefabId,
       // Deep-copied for the same "no shared references back to the
       // live entity" reason components are just below — prefabOverrides
@@ -128,6 +132,7 @@ export function deserializeScene(world, sceneData) {
     const entity = world.createEntity(entityData.name, entityData.tag, entityData.id);
     entity.active = entityData.active !== false;
     entity.folderId = entityData.folderId || null;
+    entity.parentId = entityData.parentId || null;
     entity.prefabId = entityData.prefabId || null;
     entity.prefabOverrides = entityData.prefabOverrides ? JSON.parse(JSON.stringify(entityData.prefabOverrides)) : {};
 
@@ -141,6 +146,8 @@ export function deserializeScene(world, sceneData) {
     }
   }
 
+  primeHierarchy(world);
+  syncHierarchy(world); // applies inactive parents
   return world;
 }
 
@@ -158,7 +165,7 @@ export function serializeEntity(entity) {
   return {
     name: entity.name,
     tag: entity.tag,
-    active: entity.active,
+    active: entity.activeSelf,
     folderId: entity.folderId,
     prefabId: entity.prefabId,
     prefabOverrides: JSON.parse(JSON.stringify(entity.prefabOverrides || {})),
@@ -169,6 +176,15 @@ export function serializeEntity(entity) {
       ])
     ),
   };
+}
+
+/** serializeEntity plus all children, used for prefab templates. */
+export function serializeTree(world, entity) {
+  syncHierarchy(world);
+  const data = serializeEntity(entity);
+  const children = world.getChildren(entity.id).map((c) => serializeTree(world, c));
+  if (children.length) data.children = children;
+  return data;
 }
 
 /**
@@ -207,6 +223,13 @@ export function instantiateEntity(world, data, nameOverride) {
     if (!ComponentClass) continue;
     entity.addComponent(type, new ComponentClass(JSON.parse(JSON.stringify(compData))));
   }
+  // Prefab templates carry their children, stored relative to the template's pose.
+  for (const childData of data.children || []) {
+    const child = instantiateEntity(world, childData);
+    child.parentId = entity.id;
+    child._parentPose = poseOf(entity);
+    child._parentOff = !entity.active;
+  }
   return entity;
 }
 
@@ -237,7 +260,19 @@ export function instantiateEntity(world, data, nameOverride) {
  *   own Transform position (only applied if the entity has a Transform).
  * @returns {import('../core/Entity.js').Entity} the new entity
  */
+function cloneChildren(world, source, copy) {
+  for (const child of world.getChildren(source.id)) {
+    if (child === copy) continue;
+    const childCopy = instantiateEntity(world, serializeEntity(child));
+    childCopy.parentId = copy.id;
+    childCopy._parentPose = poseOf(source);
+    childCopy.__isClone = true;
+    cloneChildren(world, child, childCopy);
+  }
+}
+
 export function cloneEntity(world, source, overrides) {
+  syncHierarchy(world);
   const data = serializeEntity(source);
   const entity = instantiateEntity(world, data, overrides && overrides.name);
   if (overrides && (overrides.x !== undefined || overrides.y !== undefined)) {
@@ -247,6 +282,9 @@ export function cloneEntity(world, source, overrides) {
       if (overrides.y !== undefined) t.y = overrides.y;
     }
   }
+  cloneChildren(world, source, entity);
+  // Children follow if the clone was placed somewhere else.
+  syncHierarchy(world);
   // Flag so ScriptSystem's incremental init (_initNewInstances) knows to
   // fire onClone() and set this.isClone = true for this entity's own
   // script instances. Not part of the Entity class's own fields (see

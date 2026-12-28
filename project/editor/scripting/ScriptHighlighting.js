@@ -120,6 +120,10 @@ const ENGINE_CAST_KEYWORD = ["as"];
 // that are too likely to collide with the user's own variables/fields —
 // those stay uncolored (tier 5) rather than risk false positives.
 const ENGINE_MEMBERS = [
+  "points",
+  // Parenting
+  "parent", "setParent", "children", "childCount", "getChild", "findChild", "isChildOf", "detachChildren",
+  "localX", "localY", "localPosition", "localRotation",
   // Transform
   "position", "rotation", "scale", "scaleX", "scaleY", "translate", "lookAt",
   // NavWorld2D one-line follow helper (this.navMoveToward — see

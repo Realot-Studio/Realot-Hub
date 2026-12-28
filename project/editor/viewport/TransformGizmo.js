@@ -129,7 +129,9 @@ export class TransformGizmo {
 
   _drawTranslateGizmo(transform) {
     const g = this.graphics;
-    const { x, y, rotation } = transform;
+    const { x, y } = transform;
+    // Global mode: arms stay on the world axes.
+    const rotation = editorState.gizmoSpace === "global" ? 0 : transform.rotation;
     const toWorld = (lx, ly) => _localToWorld(x, y, rotation, lx, ly);
     const s = this._worldPerPixel;
     const armLength = ARM_LENGTH * s;
@@ -373,6 +375,7 @@ export class TransformGizmo {
     this._drag = {
       handle,
       startWorldX: worldX,
+      axisRotation: editorState.gizmoSpace === "global" ? 0 : transform.rotation,
       startWorldY: worldY,
       startTransform: {
         x: transform.x,
@@ -426,19 +429,20 @@ export class TransformGizmo {
     const localDx = dx * Math.cos(rad) - dy * Math.sin(rad);
     const localDy = dx * Math.sin(rad) + dy * Math.cos(rad);
 
+    // Move handles follow the Global/Local setting; scale is always local.
+    const axis = (this._drag.axisRotation * Math.PI) / 180;
+    const along = dx * Math.cos(axis) + dy * Math.sin(axis);
+    const across = -dx * Math.sin(axis) + dy * Math.cos(axis);
+
     switch (this._drag.handle) {
       case "move-x": {
-        // Move localDx along the object's local +X, converted back to
-        // world space so it lands correctly regardless of rotation.
-        const rad2 = (start.rotation * Math.PI) / 180;
-        transform.x = start.x + localDx * Math.cos(rad2);
-        transform.y = start.y + localDx * Math.sin(rad2);
+        transform.x = start.x + along * Math.cos(axis);
+        transform.y = start.y + along * Math.sin(axis);
         break;
       }
       case "move-y": {
-        const rad2 = (start.rotation * Math.PI) / 180;
-        transform.x = start.x + localDy * -Math.sin(rad2);
-        transform.y = start.y + localDy * Math.cos(rad2);
+        transform.x = start.x - across * Math.sin(axis);
+        transform.y = start.y + across * Math.cos(axis);
         break;
       }
       case "move-xy":

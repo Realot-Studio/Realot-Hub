@@ -88,11 +88,10 @@ export function drawColliderGizmo(container, world, selectedId) {
       // approach for an editor-only preview outline.
       g.drawCircle(topCenter[0], topCenter[1], geo.radius);
       g.drawCircle(bottomCenter[0], bottomCenter[1], geo.radius);
-    } else if (geo.shape === ColliderShape.TRIANGLE) {
+    } else if (geo.shape === ColliderShape.POLYGON) {
       const pts = geo.worldPoints;
       g.moveTo(pts[0].x, pts[0].y);
-      g.lineTo(pts[1].x, pts[1].y);
-      g.lineTo(pts[2].x, pts[2].y);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
       g.lineTo(pts[0].x, pts[0].y);
     } else {
       // Draw the box as 4 rotated corner points rather than an
@@ -131,8 +130,8 @@ export function drawColliderGizmo(container, world, selectedId) {
           ? "r=" + Math.round(geo.radius)
           : geo.shape === ColliderShape.CAPSULE
           ? "r=" + Math.round(geo.radius) + " h=" + Math.round(geo.halfHeight * 2)
-          : geo.shape === ColliderShape.TRIANGLE
-          ? "3pt"
+          : geo.shape === ColliderShape.POLYGON
+          ? geo.worldPoints.length + "pt"
           : Math.round(geo.halfWidth * 2) + "x" + Math.round(geo.halfHeight * 2);
       const label = new PIXI.Text((collider.isTrigger ? "Trigger " : "Collider ") + dims, {
         fontSize: 10,
@@ -144,7 +143,7 @@ export function drawColliderGizmo(container, world, selectedId) {
           ? geo.radius
           : geo.shape === ColliderShape.CAPSULE
           ? geo.halfHeight + geo.radius
-          : geo.shape === ColliderShape.TRIANGLE
+          : geo.shape === ColliderShape.POLYGON
           ? Math.max(...geo.worldPoints.map((p) => geo.centerY - p.y), 0)
           : geo.halfHeight;
       label.x = geo.centerX + 6;

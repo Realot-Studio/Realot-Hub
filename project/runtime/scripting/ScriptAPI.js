@@ -48,6 +48,7 @@
  */
 
 import { TRANSFORM } from "../components/Transform.js";
+import { syncHierarchy, getLocal, setLocal } from "../core/Hierarchy.js";
 import { clientToLocal, prepareGameCanvas } from "../core/MobileViewport.js";
 import { SCRIPT } from "../components/Script.js";
 import { COLLIDER_2D } from "../components/Collider2D.js";
@@ -2251,6 +2252,98 @@ class EntityContext {
 
   get scaleY() { const t = this._entity.getComponent(TRANSFORM); return t ? t.scaleY : 1; }
   set scaleY(v) { const t = this._entity.getComponent(TRANSFORM); if (t) t.scaleY = v; }
+
+  // --- Parenting (see core/Hierarchy.js) ---
+
+  /** Brings children up to date, so local values read right even if a
+   *  parent moved earlier in this same frame. */
+  _syncFamily() { syncHierarchy(this._world, { physics: true }); }
+
+  /** Accepts an entity (from find*(), spawn(), other) or a name. */
+  _toEntity(target) {
+    if (!target) return null;
+    if (typeof target === "string") return this._world.findFirstByName(target);
+    return target._entity ? this._world.getEntity(target._entity.id) : null;
+  }
+
+  _wrap(entity) { return entity ? this._scriptApi.createEntityContext(entity) : null; }
+
+  /** This entity's parent, or null. Assign an entity, a name or null. */
+  get parent() {
+    return this._entity.parentId ? this._wrap(this._world.getEntity(this._entity.parentId)) : null;
+  }
+  set parent(target) { this.setParent(target); }
+
+  /** Makes `target` the parent (null = unparent). World position is kept.
+   *  Returns false if the target doesn't exist or is one of this entity's children. */
+  setParent(target) {
+    const next = this._toEntity(target);
+    if (target && !next) return false;
+    this._syncFamily();
+    const id = next ? next.id : null;
+    return this._world.setParent(this._entity.id, id) || this._entity.parentId === id;
+  }
+
+  /** Direct children as an array (a copy, safe to loop while destroying). */
+  get children() {
+    return this._world.getChildren(this._entity.id).map((c) => this._wrap(c));
+  }
+
+  get childCount() { return this._world.getChildren(this._entity.id).length; }
+
+  /** The direct child at this index (0 = first), or null. */
+  getChild(index) {
+    return this._wrap(this._world.getChildren(this._entity.id)[index]);
+  }
+
+  /** First child or grandchild with this name, nearest first, or null. */
+  findChild(name) {
+    return this._wrap(this._world.getDescendants(this._entity.id).find((e) => e.name === name));
+  }
+
+  /** True if `target` is this entity's parent, grandparent, and so on. */
+  isChildOf(target) {
+    const other = this._toEntity(target);
+    return !!other && this._world.isAncestor(other.id, this._entity.id);
+  }
+
+  /** Unparents every direct child. */
+  detachChildren() {
+    this._syncFamily();
+    for (const child of this._world.getChildren(this._entity.id)) this._world.setParent(child.id, null);
+  }
+
+  _local() {
+    this._syncFamily();
+    return getLocal(this._world, this._entity);
+  }
+
+  _setLocal(values) {
+    this._syncFamily();
+    if (!setLocal(this._world, this._entity, values)) return false;
+    const t = this._entity.getComponent(TRANSFORM);
+    markScriptPositionTarget(this._entity, t.x, t.y);
+    return true;
+  }
+
+  /** Position relative to the parent (same as x/y when there is no parent). */
+  get localX() { const l = this._local(); return l ? l.x : this.x; }
+  set localX(v) { if (!this._setLocal({ x: v })) this.x = v; }
+
+  get localY() { const l = this._local(); return l ? l.y : this.y; }
+  set localY(v) { if (!this._setLocal({ y: v })) this.y = v; }
+
+  get localPosition() { return { x: this.localX, y: this.localY }; }
+  set localPosition(v) { if (!this._setLocal({ x: v.x, y: v.y })) this.position = v; }
+
+  /** Rotation in degrees relative to the parent. */
+  get localRotation() { const l = this._local(); return l ? l.rotation : this.rotation; }
+  set localRotation(v) {
+    this._syncFamily();
+    const p = this._entity.parentId && this._world.getEntity(this._entity.parentId);
+    const pt = p && p.getComponent(TRANSFORM);
+    this.rotation = (pt ? pt.rotation : 0) + v;
+  }
 
   get visible() { return this._entity.active; }
   set visible(v) { this._entity.active = !!v; }

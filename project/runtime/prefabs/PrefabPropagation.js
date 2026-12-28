@@ -41,7 +41,7 @@
  */
 
 import { getPrefab, resolveThumbnail } from "./PrefabRegistry.js";
-import { serializeEntity, instantiateEntity } from "../scene/SceneSerializer.js";
+import { serializeEntity, serializeTree, instantiateEntity } from "../scene/SceneSerializer.js";
 import { getInactiveScenesEntities } from "../scene/SceneManager.js";
 import { World } from "../core/World.js";
 
@@ -277,7 +277,7 @@ export function updatePrefabFromEntity(world, sourceEntity, options = {}) {
   const prefab = getPrefab(sourceEntity.prefabId);
   if (!prefab) return null; // prefabId is dangling (prefab was deleted) — see PrefabRegistry.deletePrefab()'s doc comment
 
-  const newTemplateData = serializeEntity(sourceEntity);
+  const newTemplateData = serializeTree(world, sourceEntity);
   // The template itself never claims to be an instance of anything —
   // same reasoning as PrefabRegistry.createPrefabFromEntity().
   newTemplateData.folderId = null;

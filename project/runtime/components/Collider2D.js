@@ -47,8 +47,61 @@ export const ColliderShape = Object.freeze({
   BOX: "Box",
   CIRCLE: "Circle",
   CAPSULE: "Capsule",
-  TRIANGLE: "Triangle",
+  POLYGON: "Polygon",
 });
+
+export const MIN_POLYGON_POINTS = 3;
+export const MAX_POLYGON_POINTS = 15;
+
+const DEFAULT_POLYGON = [{ x: -0.5, y: 0.5 }, { x: 0.5, y: 0.5 }, { x: 0, y: -0.5 }];
+
+/** A private copy of 3..15 finite points; extra points are dropped. */
+export function cleanPolygonPoints(points) {
+  const out = (Array.isArray(points) ? points : [])
+    .slice(0, MAX_POLYGON_POINTS)
+    .map((p) => ({ x: Number(p && p.x) || 0, y: Number(p && p.y) || 0 }));
+  return out.length >= MIN_POLYGON_POINTS ? out : DEFAULT_POLYGON.map((p) => ({ ...p }));
+}
+
+/** Upgrades data saved when this shape was called "Triangle" (in place). */
+export function normalizeColliderData(data) {
+  if (!data) return data;
+  if (data.shape === "Triangle") data.shape = ColliderShape.POLYGON;
+  if (data.trianglePoints) {
+    if (!data.polygonPoints) data.polygonPoints = data.trianglePoints;
+    delete data.trianglePoints;
+  }
+  return data;
+}
+
+/** New array with a point added halfway along the edge after `index`
+ *  (null if already at the maximum). */
+export function insertPolygonPoint(points, index) {
+  if (points.length >= MAX_POLYGON_POINTS) return null;
+  const a = points[index];
+  const b = points[(index + 1) % points.length];
+  const out = points.map((p) => ({ x: p.x, y: p.y }));
+  out.splice(index + 1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  return out;
+}
+
+/** New array without point `index` (null if already at the minimum). */
+export function removePolygonPoint(points, index) {
+  if (points.length <= MIN_POLYGON_POINTS || !points[index]) return null;
+  return points.filter((_, i) => i !== index).map((p) => ({ x: p.x, y: p.y }));
+}
+
+/** Index of the edge that is longest, used by "Add point" buttons. */
+export function longestPolygonEdge(points) {
+  let best = 0;
+  let len = -1;
+  points.forEach((a, i) => {
+    const b = points[(i + 1) % points.length];
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d > len) { len = d; best = i; }
+  });
+  return best;
+}
 
 // Which face of a one-way platform is solid. "Up" = classic jump-through
 // platform (stand on top, pass through from below). "Down" = the mirror
@@ -70,16 +123,10 @@ export class Collider2D {
     // conventional orientation for a 2D character collider).
     capsuleHalfHeight = 0.5,
     capsuleRadius = 0.3,
-    // Triangle: 3 points in the entity's LOCAL space (same space as
-    // offsetX/offsetY), user-editable via 3 draggable gizmo handles.
-    // Stored as a flat default so a fresh Triangle collider is a
-    // sensible small right-triangle rather than 3 coincident points
-    // (which Rapier would reject as a degenerate/zero-area shape).
-    trianglePoints = [
-      { x: -0.5, y: 0.5 },
-      { x: 0.5, y: 0.5 },
-      { x: 0, y: -0.5 },
-    ],
+    // Polygon: 3 to 15 points in the entity's LOCAL space (same space as
+    // offsetX/offsetY), in order around the outline. May be concave.
+    polygonPoints,
+    trianglePoints, // old name, still accepted from saved scenes
     offsetX = 0,
     offsetY = 0,
     // Collider-only rotation, in degrees, applied on top of the entity's
@@ -112,7 +159,7 @@ export class Collider2D {
     layer = 0,
     mask  = 0xFFFF,
   } = {}) {
-    this.shape = shape;
+    this.shape = shape === "Triangle" ? ColliderShape.POLYGON : shape;
     // Box
     this.width = width;
     this.height = height;
@@ -121,9 +168,8 @@ export class Collider2D {
     // Capsule
     this.capsuleHalfHeight = capsuleHalfHeight;
     this.capsuleRadius = capsuleRadius;
-    // Triangle — deep-copy so distinct Collider2D instances never share
-    // point objects by accident (e.g. via spread/default-arg reuse)
-    this.trianglePoints = trianglePoints.map((p) => ({ x: p.x, y: p.y }));
+    // Polygon: always a private copy
+    this.polygonPoints = cleanPolygonPoints(polygonPoints || trianglePoints || DEFAULT_POLYGON);
     // Shared
     this.offsetX = offsetX;
     this.offsetY = offsetY;

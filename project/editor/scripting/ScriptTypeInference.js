@@ -53,6 +53,18 @@ import { STROKE_PATH } from "../../runtime/components/StrokePath.js";
 // always has one (see ScriptAPI.js's _buildSubObjects — transform is
 // unconditional, everything else is component-gated).
 export const BASE_OBJECT_API = [
+  { label: "parent", detail: "This entity's parent, or null (read/write). Assign an entity, a name or null. E.g. this.parent = findFirst(\"Player\")", insert: "parent", kind: "Property" },
+  { label: "setParent(target)", detail: "Parent this entity to an entity or name; null unparents. World position is kept. Returns false if that isn't possible.", insert: "setParent(${1:target})", kind: "Method", snippet: true },
+  { label: "children", detail: "Array of direct children (read-only)", insert: "children", kind: "Property" },
+  { label: "childCount", detail: "Number of direct children (read-only)", insert: "childCount", kind: "Property" },
+  { label: "getChild(index)", detail: "The direct child at this index (0 = first), or null", insert: "getChild(${1:0})", kind: "Method", snippet: true },
+  { label: "findChild(name)", detail: "First child or grandchild with this name, or null", insert: 'findChild("', kind: "Method" },
+  { label: "isChildOf(target)", detail: "True if the target is this entity's parent, grandparent, and so on", insert: "isChildOf(${1:target})", kind: "Method", snippet: true },
+  { label: "detachChildren()", detail: "Unparent every direct child", insert: "detachChildren()", kind: "Method" },
+  { label: "localX", detail: "X relative to the parent (read/write)", insert: "localX", kind: "Property" },
+  { label: "localY", detail: "Y relative to the parent (read/write)", insert: "localY", kind: "Property" },
+  { label: "localPosition", detail: "{ x, y } relative to the parent: read or assign {x,y}", insert: "localPosition", kind: "Property" },
+  { label: "localRotation", detail: "Rotation in degrees relative to the parent (read/write)", insert: "localRotation", kind: "Property" },
   { label: "transform", detail: "Position/rotation/scale — every entity has one.", insert: "transform.", kind: "Module" },
   { label: "name", detail: "This entity's name (read-only).", insert: "name", kind: "Property" },
   { label: "tag", detail: "This entity's tag (read/write).", insert: "tag", kind: "Property" },

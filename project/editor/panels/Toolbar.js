@@ -121,6 +121,12 @@ export function renderToolbar() {
       )
       .join("") +
     "</div>" +
+    '<div class="tool-group" style="margin-left:4px;">' +
+      '<button class="tool-btn gizmo-space-btn" data-action="toggle-gizmo-space" title="Gizmo orientation (X): ' +
+      (editorState.gizmoSpace === "global" ? "Global, world axes" : "Local, object axes") + '">' +
+      (editorState.gizmoSpace === "global" ? "Global" : "Local") +
+      "</button>" +
+    "</div>" +
     (hasLight ? (
       '<div class="tool-group lights-group" style="margin-left:4px;">' +
         '<button class="tool-btn lights-toggle' + (lightsOff ? " lights-off" : " active") +

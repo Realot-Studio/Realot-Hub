@@ -213,7 +213,7 @@ export function buildMultiInspectorHtml(entities, primary, renderOne) {
   );
 
   // The "active" checkbox: one state for all, or "mixed" when they differ.
-  const activeCount = entities.filter((e) => e.active).length;
+  const activeCount = entities.filter((e) => e.activeSelf).length;
   if (activeCount !== 0 && activeCount !== count) {
     html = html.replace(
       /<input type="checkbox"(?: checked)? data-action="toggle-entity-active" \/>/,

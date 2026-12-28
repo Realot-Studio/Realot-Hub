@@ -545,7 +545,8 @@ const SCENE_LIGHTING_API = [
 
 
 const COLLIDER_API = [
-  { label: "shape", detail: "'Box' | 'Circle' | 'Capsule' | 'Triangle' (read-only)", insert: "shape", kind: "Property" },
+  { label: "shape", detail: "'Box' | 'Circle' | 'Capsule' | 'Polygon' (read-only)", insert: "shape", kind: "Property" },
+  { label: "points", detail: "Polygon points [{x, y}, ...], 3 to 15. Read a copy; assign a new array to reshape.", insert: "points", kind: "Property" },
   { label: "width", detail: "Box width in world units (read-only)", insert: "width", kind: "Property" },
   { label: "height", detail: "Box height in world units (read-only)", insert: "height", kind: "Property" },
   { label: "radius", detail: "Circle radius in world units (read-only)", insert: "radius", kind: "Property" },
@@ -769,6 +770,18 @@ const TOUCH_TRACK_API = [
 ];
 
 const THIS_SHORTCUTS_BASE = [
+  { label: "parent", detail: "This entity's parent, or null (read/write). Assign an entity, a name or null. E.g. this.parent = findFirst(\"Player\")", insert: "parent", kind: "Property" },
+  { label: "setParent(target)", detail: "Parent this entity to an entity or name; null unparents. World position is kept. Returns false if that isn't possible.", insert: "setParent(${1:target})", kind: "Method", snippet: true },
+  { label: "children", detail: "Array of direct children (read-only)", insert: "children", kind: "Property" },
+  { label: "childCount", detail: "Number of direct children (read-only)", insert: "childCount", kind: "Property" },
+  { label: "getChild(index)", detail: "The direct child at this index (0 = first), or null", insert: "getChild(${1:0})", kind: "Method", snippet: true },
+  { label: "findChild(name)", detail: "First child or grandchild with this name, or null", insert: 'findChild("', kind: "Method" },
+  { label: "isChildOf(target)", detail: "True if the target is this entity's parent, grandparent, and so on", insert: "isChildOf(${1:target})", kind: "Method", snippet: true },
+  { label: "detachChildren()", detail: "Unparent every direct child", insert: "detachChildren()", kind: "Method" },
+  { label: "localX", detail: "X relative to the parent (read/write)", insert: "localX", kind: "Property" },
+  { label: "localY", detail: "Y relative to the parent (read/write)", insert: "localY", kind: "Property" },
+  { label: "localPosition", detail: "{ x, y } relative to the parent: read or assign {x,y}", insert: "localPosition", kind: "Property" },
+  { label: "localRotation", detail: "Rotation in degrees relative to the parent (read/write)", insert: "localRotation", kind: "Property" },
   { label: "x", detail: "Position X (number)", insert: "x", kind: "Property" },
   { label: "y", detail: "Position Y (number)", insert: "y", kind: "Property" },
   { label: "position", detail: "{ x, y } position object — read or assign {x,y}", insert: "position", kind: "Property" },
@@ -1610,6 +1623,8 @@ export function _detectStringContext(lineUntil, textUntilPosition) {
   // the same key namespace, so all four complete from the same scanned set.
   if (new RegExp(`\\bsave\\s*\\.\\s*(?:get|has|delete|set)\\s*\\(\\s*${q}$`).test(lineUntil)) return "saveKey";
 
+  // findChild(" / setParent(" take object names.
+  if (new RegExp(`\\b(?:findChild|setParent|isChildOf)\\s*\\(\\s*${q}$`).test(lineUntil)) return "entityName";
   // <var>.hasComponent("  (this.hasComponent(" / enemy.hasComponent(" / etc.)
   if (new RegExp(`\\bhasComponent\\s*\\(\\s*${q}$`).test(lineUntil)) return "componentKey";
 
@@ -2182,6 +2197,7 @@ function _findUnknownVariables(text) {
     // warning storm on completely ordinary numeric code.
     if (/^(?:Math|mathx|random)\s*\./.test(callee)) continue;
     if (/^(?:findFirst|findFirstWithTag|scene\s*\.\s*findFirst|scene\s*\.\s*findFirstWithTag|physics\s*\.\s*raycast)$/.test(callee)) continue;
+    if (/(?:^|\.)(?:getChild|findChild)$/.test(callee)) continue; // always an entity
     names.add(m[1]);
   }
   return names;
@@ -3460,6 +3476,16 @@ function _provideCompletionItemsImpl(monaco, model, position) {
       }
 
       // ── this.<partial> → entity-aware completions ────────────────────────
+      // this.parent. / getChild(0). / findChild("x"). / children[0]. and
+      // variables assigned from them are entities too.
+      const relative = "(?:\\bparent|\\bgetChild\\([^()]*\\)|\\bfindChild\\([^()]*\\)|\\bchildren\\[[^\\]]*\\])";
+      const holder = lineUntil.match(/(?:^|[^.\w])(\w+)\.\w*$/);
+      if (new RegExp(relative + "\\.\\w*$").test(lineUntil) ||
+          (holder && new RegExp("\\b" + holder[1] + "\\s*=\\s*[\\w.]*" + relative + "\\s*(?:;|$)", "m").test(model.getValue()))) {
+        _pushShortcutCompletions(monaco, range, suggestions, null, []);
+        return { suggestions };
+      }
+
       if (lineUntil.match(/\bthis\.\w*$/)) {
         const contextEntities = _getContextEntities();
         const keys = _contextComponentKeys();

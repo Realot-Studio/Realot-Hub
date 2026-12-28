@@ -15,12 +15,13 @@
  *    TransformGizmo.js) and click-to-select on rendered sprites
  */
 
+import { syncHierarchy } from "../../runtime/core/Hierarchy.js";
 import { createGame } from "../../runtime/index.js";
 import { ViewportCamera } from "./ViewportCamera.js";
 import { drawSceneGrid } from "./SceneGrid.js";
 import { drawCameraGizmo } from "./CameraGizmo.js";
 import { drawColliderGizmo } from "./ColliderGizmo.js";
-import { TriangleColliderGizmo } from "./TriangleColliderGizmo.js";
+import { PolygonColliderGizmo } from "./PolygonColliderGizmo.js";
 import { TriangleShapeGizmo } from "./TriangleShapeGizmo.js";
 import { drawLightGizmo, hitTestLightGizmo } from "./LightGizmo.js";
 import { drawAudioGizmo, hitTestAudioGizmo } from "./AudioGizmo.js";
@@ -34,7 +35,7 @@ import { attachPixiDiagnostics } from "../state/ConsoleCapture.js";
 import { isGameWindowFocused, onFocusPriorityChange } from "../state/FocusScheduler.js";
 import { getEngineSettings } from "../state/EngineSettings.js";
 import { TRANSFORM, Transform } from "../../runtime/components/Transform.js";
-import { COLLIDER_2D } from "../../runtime/components/Collider2D.js";
+import { COLLIDER_2D, ColliderShape, insertPolygonPoint, removePolygonPoint } from "../../runtime/components/Collider2D.js";
 import { LIGHT, LightType } from "../../runtime/components/Light.js";
 import { SPRITE_RENDERER, SpriteRenderer } from "../../runtime/components/SpriteRenderer.js";
 import { SHAPE_RENDERER } from "../../runtime/components/ShapeRenderer.js";
@@ -79,7 +80,7 @@ let lightGizmoContainer = null;
 let audioGizmoContainer = null;
 let audioListenerGizmoContainer = null;
 let transformGizmo = null;
-let triangleColliderGizmo = null;
+let polygonColliderGizmo = null;
 let triangleShapeGizmo = null;
 let freeformLightGizmo = null;
 let strokePathGizmo = null;
@@ -586,7 +587,7 @@ function createViewport(mount, render) {
   drawSceneGrid(gridContainer);
 
   transformGizmo = new TransformGizmo(gizmoContainer);
-  triangleColliderGizmo = new TriangleColliderGizmo(gizmoContainer);
+  polygonColliderGizmo = new PolygonColliderGizmo(gizmoContainer);
   triangleShapeGizmo = new TriangleShapeGizmo(gizmoContainer);
   freeformLightGizmo = new FreeformLightGizmo(gizmoContainer);
   strokePathGizmo = new StrokePathGizmo(gizmoContainer);
@@ -879,6 +880,22 @@ function attachGizmoPointerEvents(mount) {
     }
   });
 
+  // Right-click a polygon collider point to remove it.
+  el.addEventListener("contextmenu", (e) => {
+    const selected = editorState.world ? editorState.world.getEntity(editorState.selectedId) : null;
+    const collider = selected && selected.getComponent(COLLIDER_2D);
+    if (!collider || collider.shape !== ColliderShape.POLYGON) return;
+    const world = clientToWorld(e.clientX, e.clientY);
+    const index = polygonColliderGizmo.hitTest(world.x, world.y);
+    if (index === null) return;
+    e.preventDefault();
+    const next = removePolygonPoint(collider.polygonPoints, index);
+    if (!next) return;
+    snapshotNow("scene");
+    collider.polygonPoints = next;
+    if (renderFn) renderFn();
+  });
+
   el.addEventListener("pointerdown", (e) => {
     const tool = editorState.activeTool;
     if (e.button !== 0) return; // selection/gizmo only responds to left click
@@ -979,10 +996,33 @@ function attachGizmoPointerEvents(mount) {
       const transform = selected ? selected.getComponent(TRANSFORM) : null;
       const collider = selected ? selected.getComponent(COLLIDER_2D) : null;
       if (transform && collider) {
-        const vertexIndex = triangleColliderGizmo.hitTest(world.x, world.y);
+        let vertexIndex = polygonColliderGizmo.hitTest(world.x, world.y);
+        const edgeIndex = vertexIndex === null ? polygonColliderGizmo.hitTestMidpoint(world.x, world.y) : null;
+        const shape = collider;
+        // Alt-click a point removes it (right-click is handled by contextmenu).
+        if (vertexIndex !== null && shape && e.altKey) {
+          const next = removePolygonPoint(shape.polygonPoints, vertexIndex);
+          if (next) { beginEdit("scene"); shape.polygonPoints = next; commitEdit(); if (renderFn) renderFn(); }
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        // Dragging an edge dot adds a point there.
+        if (edgeIndex !== null && shape && e.button === 0) {
+          const next = insertPolygonPoint(shape.polygonPoints, edgeIndex);
+          if (next) {
+            beginEdit("scene");
+            shape.polygonPoints = next;
+            polygonColliderGizmo.beginDrag(edgeIndex + 1, transform);
+            try { el.setPointerCapture(e.pointerId); } catch (err) {}
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+        }
         if (vertexIndex !== null) {
           beginEdit("scene");
-          triangleColliderGizmo.beginDrag(vertexIndex, transform);
+          polygonColliderGizmo.beginDrag(vertexIndex, transform);
           try { el.setPointerCapture(e.pointerId); } catch (err) {}
           e.preventDefault();
           e.stopPropagation();
@@ -1176,6 +1216,10 @@ function attachGizmoPointerEvents(mount) {
           if (editorState.world) {
             for (const id of editorState.selectedIds) {
               if (id === editorState.selectedId) continue;
+              // Parented objects already follow each other; don't move them twice.
+              const w = editorState.world;
+              if (w.isAncestor(id, editorState.selectedId) || w.isAncestor(editorState.selectedId, id) ||
+                  editorState.selectedIds.some((other) => w.isAncestor(other, id))) continue;
               const ent = editorState.world.getEntity(id);
               const t = ent ? ent.getComponent(TRANSFORM) : null;
               if (!ent || !t) continue;
@@ -1303,12 +1347,12 @@ function attachGizmoPointerEvents(mount) {
       return;
     }
 
-    if (triangleColliderGizmo.isDragging()) {
+    if (polygonColliderGizmo.isDragging()) {
       const selected = editorState.world ? editorState.world.getEntity(editorState.selectedId) : null;
       const collider = selected ? selected.getComponent(COLLIDER_2D) : null;
       if (!collider) return;
       const world = clientToWorld(e.clientX, e.clientY);
-      triangleColliderGizmo.updateDrag(world.x, world.y, collider);
+      polygonColliderGizmo.updateDrag(world.x, world.y, collider);
       syncSpriteRender();
       refreshGizmos();
       return;
@@ -1432,8 +1476,8 @@ function attachGizmoPointerEvents(mount) {
       if (renderFn) renderFn(); // sync Inspector's anchor X/Y fields with the final value
       return;
     }
-    if (triangleColliderGizmo.isDragging()) {
-      triangleColliderGizmo.endDrag();
+    if (polygonColliderGizmo.isDragging()) {
+      polygonColliderGizmo.endDrag();
       commitEdit("scene");
       try { el.releasePointerCapture(e.pointerId); } catch (err) {}
       if (renderFn) renderFn();
@@ -1718,6 +1762,7 @@ function attachDropTarget(mount) {
 function syncSpriteRender() {
   if (!renderSystem || !editorState.world) return;
   try {
+    syncHierarchy(editorState.world);
     if (animationSystem) animationSystem.update(editorState.world, 0);
     renderSystem.update(editorState.world, 0);
     // TilemapSystem builds/refreshes tile sprites from Tilemap.cells,
@@ -1795,11 +1840,12 @@ function drawSelectionOutlines() {
 }
 
 function refreshGizmos() {
+  if (editorState.world) syncHierarchy(editorState.world);
   const selected = editorState.world ? editorState.world.getEntity(editorState.selectedId) : null;
   drawSelectionOutlines();
   transformGizmo.draw(selected, _worldPerPixel());
   const selectedCollider = selected ? selected.getComponent(COLLIDER_2D) : null;
-  triangleColliderGizmo.draw(selected, selectedCollider);
+  polygonColliderGizmo.draw(selected, selectedCollider);
   const selectedShapeRenderer = selected ? selected.getComponent(SHAPE_RENDERER) : null;
   triangleShapeGizmo.draw(selected, selectedShapeRenderer);
   const selectedJoint = selected ? selected.getComponent(JOINT_2D) : null;

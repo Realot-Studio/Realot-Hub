@@ -82,6 +82,7 @@ const RUNTIME_FILES = [
   "assets/AssetManager.js",
   "assets/AssetRegistry.js",
   "core/MemoryWatchdog.js",
+  "core/Hierarchy.js",
   "components/AudioListener.js",
   "components/AudioSource.js",
   "components/Camera.js",

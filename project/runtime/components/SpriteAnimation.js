@@ -1,3 +1,4 @@
+import { normalizeColliderData } from "./Collider2D.js";
 /**
  * runtime/components/SpriteAnimation.js
  *
@@ -103,7 +104,7 @@ export class SpriteAnimation {
       frames: (clip.frames || []).map((f) => ({ spriteKey: f.spriteKey, sourceAssetKey: f.sourceAssetKey || null })),
       fps: clip.fps != null ? clip.fps : 12,
       loop: clip.loop !== false,
-      colliderOverride: clip.colliderOverride ? { ...clip.colliderOverride } : null,
+      colliderOverride: clip.colliderOverride ? normalizeColliderData({ ...clip.colliderOverride }) : null,
     }));
     this.currentClipId = currentClipId;
     this.playing = playing;
