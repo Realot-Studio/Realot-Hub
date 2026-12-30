@@ -20,7 +20,9 @@ export function drawCameraGizmo(container, world) {
   if (!world) return;
 
   const cameraEntities = world.query(TRANSFORM, CAMERA);
-  for (const entity of cameraEntities) {
+  // Dim once, around the Main Camera only, so extra cameras never stack darker.
+  const dimmed = cameraEntities.find((e) => e.getComponent(CAMERA).isMain) || cameraEntities[0];
+  for (const entity of [dimmed, ...cameraEntities.filter((e) => e !== dimmed)].filter(Boolean)) {
     const camera = entity.getComponent(CAMERA);
     const transform = entity.getComponent(TRANSFORM);
     const rect = getCameraWorldRect(camera, transform);
@@ -30,13 +32,15 @@ export function drawCameraGizmo(container, world) {
     // dim everything outside the frame slightly so the "true screen"
     // reads clearly, without obscuring content inside it
     g.lineStyle(0);
-    g.beginFill(0x000000, 0.35);
-    const OUTER = 100000;
-    g.drawRect(-OUTER, -OUTER, OUTER * 2, rect.top + OUTER); // above
-    g.drawRect(-OUTER, rect.bottom, OUTER * 2, OUTER); // below
-    g.drawRect(-OUTER, rect.top, rect.left + OUTER, rect.height); // left
-    g.drawRect(rect.right, rect.top, OUTER, rect.height); // right
-    g.endFill();
+    if (entity === dimmed) {
+      g.beginFill(0x000000, 0.35);
+      const OUTER = 100000;
+      g.drawRect(-OUTER, -OUTER, OUTER * 2, rect.top + OUTER); // above
+      g.drawRect(-OUTER, rect.bottom, OUTER * 2, OUTER); // below
+      g.drawRect(-OUTER, rect.top, rect.left + OUTER, rect.height); // left
+      g.drawRect(rect.right, rect.top, OUTER, rect.height); // right
+      g.endFill();
+    }
 
     // the frame edge itself — exact export boundary
     g.lineStyle(2, camera.isMain ? 0xffd23f : 0x777777, 0.95);

@@ -8,7 +8,7 @@
 import { editorState } from "../state/EditorState.js";
 import { wheelZoomFactor } from "./WheelZoom.js";
 
-const MIN_ZOOM = 0.14;
+const MIN_ZOOM = 0.028; // 2.8%: 5x farther out than the old 14%
 // Maximum editor zoom-in; zoom-out is handled by MIN_ZOOM.
 const MAX_ZOOM = 6;
 // Default/starting zoom, 20% bigger than the previous 100% default.

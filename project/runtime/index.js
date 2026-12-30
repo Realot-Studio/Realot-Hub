@@ -594,6 +594,8 @@ export function createGame({ pixiApp, followMainCamera = false, editorPreview = 
   }
 
   // Wire up scene management callbacks on the ScriptAPI.
+  // camera.setMain() — apply the new camera's background and resolution.
+  scriptApi._mainCameraChangedFn = _applySceneCamera;
   scriptApi._restartFn = function () {
     _queueSceneChange({ kind: "restart" });
   };

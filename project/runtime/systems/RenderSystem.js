@@ -40,7 +40,7 @@ import { JOYSTICK, JoystickPositionMode } from "../components/Joystick.js";
 import { CAMERA } from "../components/Camera.js";
 import { JOINT_2D, JointType2D } from "../components/Joint2D.js";
 import { resolveTexture } from "../assets/AssetManager.js";
-import { getCameraResolution, computeScreenFit } from "../core/CameraUtils.js";
+import { getCameraResolution, computeScreenFit, getMainCameraEntity } from "../core/CameraUtils.js";
 import { JointVisualSmoothing } from "./JointVisualSmoothing.js";
 
 // Shared with the SpeechBubble Graphics drawing below — same conversion
@@ -1086,7 +1086,7 @@ export class RenderSystem extends System {
    *   scaling.
    */
   _isPseudo3DEnabled(world) {
-    const cameraEntity = world.query(TRANSFORM, CAMERA).find((e) => e.getComponent(CAMERA).isMain);
+    const cameraEntity = getMainCameraEntity(world);
     if (!cameraEntity) return false;
     return !!cameraEntity.getComponent(CAMERA).enablePseudo3D;
   }
@@ -1135,7 +1135,7 @@ export class RenderSystem extends System {
    * algebraically folded into one rather than nesting two containers).
    */
   _applyMainCameraOffset(world) {
-    const cameraEntity = world.query(TRANSFORM, CAMERA).find((e) => e.getComponent(CAMERA).isMain);
+    const cameraEntity = getMainCameraEntity(world);
     if (!cameraEntity) {
       if (this.barsContainer) this.barsContainer.clear();
       return;

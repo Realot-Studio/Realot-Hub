@@ -7,6 +7,7 @@
  * components on editorState.world (real scene data).
  */
 
+import { setMainCamera } from "../../runtime/core/CameraUtils.js";
 import { editorState, pushLog, markDirty, markClean, markFileClean } from "./EditorState.js";
 import { adoptFileHandle, isFileSyncActive, writeProjectToFile } from "./FileSync.js";
 import { openAiBridgePanel } from "../bridge/AiBridge.js";
@@ -28,7 +29,7 @@ import { beginAndroidBuild, cancelAndroidBuild, endAndroidBuild, isAndroidBuildA
 import { PANEL_IDS, defaultPanelVisibility, savePanelVisibility } from "./PanelVisibility.js";
 import { androidExportEndpoint, androidExportHeaders, pollAndroidBuildJob, checkAndroidServerAwake, checkBuildServiceHealth, getActiveAndroidServer, ensureAndroidServerKey, uploadWebExportForAndroid, isServiceUrlPlaceholder, confirmAndroidDelivery, apkExportQuotaMessage, recordApkExport, refundApkExport, assertWindowsExecutable } from "./ServerConfig.js";
 import { Transform, TRANSFORM } from "../../runtime/components/Transform.js";
-import { CAMERA } from "../../runtime/components/Camera.js";
+import { CAMERA, Camera } from "../../runtime/components/Camera.js";
 import { SPRITE_RENDERER, SpriteRenderer } from "../../runtime/components/SpriteRenderer.js";
 import { SHAPE_RENDERER, ShapeRenderer, ShapeType } from "../../runtime/components/ShapeRenderer.js";
 import { STROKE_PATH, StrokePath } from "../../runtime/components/StrokePath.js";
@@ -199,7 +200,7 @@ const COMPONENT_TYPE_MAP = {
 // blocking checks that reference it below (search for MAX_CAMERAS) —
 // everything here reads from this single constant, so nothing else
 // needs to change.
-const MAX_CAMERAS = 1;
+const MIN_CAMERAS = 1; // a scene can hold any number of cameras, but never zero
 
 /** Deleting this many objects (or more) at once from the Hierarchy asks for confirmation first. */
 const CONFIRM_DELETE_OBJECTS = 5;
@@ -1343,6 +1344,19 @@ let _lastSceneClick = { id: null, time: 0 };
         render();
         break;
       }
+      case "create-camera": {
+        if (!editorState.world) break;
+        snapshotNow("scene");
+        const entity = editorState.world.createEntity("Camera");
+        entity.addComponent(TRANSFORM, new Transform());
+        entity.addComponent(CAMERA, new Camera());
+        editorState.selectedId = entity.id;
+        editorState.selectedIds = [entity.id];
+        editorState.openMenu = null;
+        editorState.openSubmenu = null;
+        render();
+        break;
+      }
       case "create-ui": {
         // UI menu shortcuts (Text / Speech Bubble / Chat Log / Message
         // Input / Joystick) — each just creates an empty GameObject and
@@ -1519,6 +1533,7 @@ let _lastSceneClick = { id: null, time: 0 };
           ChatLog: "chatlog",
           TextInput: "textinput",
           Joystick: "joystick",
+          Camera: "camera",
         };
         editorState.inspectorScrollTo = scrollTargets[componentName] || null;
         if (editorState.inspectorScrollTo) {
@@ -1695,6 +1710,11 @@ let _lastSceneClick = { id: null, time: 0 };
             entity.addComponent(TEXT_INPUT, new TextInput());
             pushLog("log", "Added Text Input to '" + entity.name + "'.");
           }
+        } else if (componentName === "Camera") {
+          if (!entity.hasComponent(CAMERA)) {
+            entity.addComponent(CAMERA, new Camera());
+            pushLog("log", "Added Camera to '" + entity.name + "'.");
+          }
         } else if (componentName === "Joystick") {
           if (!entity.hasComponent(JOYSTICK)) {
             entity.addComponent(JOYSTICK, new Joystick());
@@ -1720,7 +1740,7 @@ let _lastSceneClick = { id: null, time: 0 };
         const entity = editorState.world && editorState.world.getEntity(editorState.selectedId);
         if (!entity) break;
         const componentType = COMPONENT_TYPE_MAP[t.dataset.component];
-        if (componentType === CAMERA && _cameraCount(editorState.world) <= MAX_CAMERAS) {
+        if (componentType === CAMERA && _cameraCount(editorState.world) <= MIN_CAMERAS) {
           // Every scene must keep at least one Camera (see SceneLoader.js's
           // validateScene()) — block stripping the only one off its entity.
           // Raise MAX_CAMERAS above to lift this once multi-camera scenes
@@ -2538,7 +2558,7 @@ case "select-scene-file": {
       const ent = world.getEntity(id);
       return ent && ent.hasComponent(CAMERA);
     }).length;
-    if (camerasBeingDeleted > 0 && _cameraCount(world) - camerasBeingDeleted < 1) {
+    if (camerasBeingDeleted > 0 && _cameraCount(world) - camerasBeingDeleted < MIN_CAMERAS) {
       pushLog("warn", "⚠️ Can't delete the only Camera in the scene. A scene needs at least one.");
       return;
     }
@@ -2695,29 +2715,16 @@ case "select-scene-file": {
 
     // Block pasting/duplicating (Ctrl+D routes through here too) any
     // clipboard entity carrying a Camera once the scene is already at
-    // MAX_CAMERAS — same one-camera rule as delete and remove-component
-    // above. Non-camera entities in the same paste still go through;
-    // only the camera copies are skipped.
-    const pastingCameras = _clipboard.some((data) => data.components && data.components[CAMERA]);
-    let cameraBudget = MAX_CAMERAS - _cameraCount(world);
-    if (pastingCameras && cameraBudget <= 0) {
-      pushLog("warn", "⚠️ Can't paste another Camera — a scene can only have " + MAX_CAMERAS + ".");
-    }
-
     snapshotNow("scene");
     const OFFSET = 24;
     const newIds = [];
     const idMap = new Map();
     const pasted = [];
     for (const data of _clipboard) {
-      const isCamera = !!(data.components && data.components[CAMERA]);
-      if (isCamera) {
-        if (cameraBudget <= 0) continue;
-        cameraBudget -= 1;
-      }
       // Children of a copied object keep their names.
       const isChild = _clipboard.some((d) => d.sourceId === data.sourceParentId);
       const ent = instantiateEntity(editorState.world, data, isChild ? data.name : data.name + " (Copy)");
+      if (ent.hasComponent(CAMERA)) ent.getComponent(CAMERA).isMain = false;
       idMap.set(data.sourceId, ent.id);
       pasted.push({ ent, data });
       const t = ent.getComponent(TRANSFORM);
@@ -4283,6 +4290,12 @@ function applyFieldChange(field, inputEl) {
     if (!res.ok) return;
     if (!inspScript.inspectValues || typeof inspScript.inspectValues !== "object") inspScript.inspectValues = {};
     inspScript.inspectValues[varName] = res.value;
+    return;
+  }
+
+  // Main Camera is exclusive; to switch it, tick another camera.
+  if (field === "Camera.isMain") {
+    if (inputEl.checked) setMainCamera(editorState.world, entity);
     return;
   }
 

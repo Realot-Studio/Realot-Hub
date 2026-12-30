@@ -61,7 +61,7 @@ const ENGINE_GLOBALS = [
   "findWithTag", "findFirst", "findAll", "findFirstWithTag", "findAllWithTag", "findById", "findInRadius",
   "scene", "physics", "input", "mouse", "touch", "time", "random", "mathx",
   "global", "save", "debug", "sendMessage", "broadcastMessage", "spawn", "wait",
-  "cancelWait", "repeat", "cancelRepeat", "tween", "cancelTween", "nav", "pool",
+  "cancelWait", "repeat", "cancelRepeat", "tween", "cancelTween", "nav", "pool", "getPrefab",
 ];
 
 // Realot's own mathx.<member> helpers — genuinely engine API, so
@@ -171,7 +171,7 @@ const ENGINE_MEMBERS = [
   // Animator
   "play", "stop", "playing", "currentClip", "currentFrame", "totalFrames",
   // Camera
-  "zoom", "shake", "renderToSprite", "follow", "stopFollow", "backgroundColor", "offsetX", "offsetY",
+  "zoom", "shake", "renderToSprite", "follow", "stopFollow", "isMain", "setMain", "backgroundColor", "offsetX", "offsetY",
   "aspectMode", "landscapeWidth", "landscapeHeight", "portraitWidth", "portraitHeight",
   "squareSize", "customWidth", "customHeight", "enablePseudo3D",
   "scalingMode", "keepHeight", "aspectRatioLock", "allowStretching",
@@ -270,7 +270,7 @@ const ENGINE_MEMBERS = [
   // Debug
   "show", "showFps", "log", "clear", "clearAll",
   // Entity-level (this.*, not tied to a sub-object)
-  "destroy", "destroyed", "visible", "enabled", "name", "tag", "id", "isClone", "spawn", "wait", "cancelWait", "repeat", "cancelRepeat",
+  "destroy", "destroyed", "visible", "enabled", "name", "tag", "id", "isClone", "spawn", "isInPrefab", "prefabName", "wait", "cancelWait", "repeat", "cancelRepeat",
   "isPointerOver", "isClicked", "isTouchOver", "isTapped", "hasComponent", "distanceTo",
   // State machine (this.state.* — needs no component, see StateAPI.js)
   "state", "current", "previous", "change",

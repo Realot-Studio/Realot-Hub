@@ -10,6 +10,7 @@
 
 import { TRANSFORM } from "../../components/Transform.js";
 import { CAMERA } from "../../components/Camera.js";
+import { setMainCamera } from "../../core/CameraUtils.js";
 
 function _tag(err, kind) {
   err.kind = kind;
@@ -32,6 +33,7 @@ const CAMERA_MEMBERS = new Set([
   "backgroundColor",
   "x", "y",
   "follow", "stopFollow",
+  "isMain", "setMain",
   "offsetX", "offsetY",
   "aspectMode",
   "landscapeWidth", "landscapeHeight",
@@ -52,12 +54,22 @@ const CAMERA_MEMBERS = new Set([
  * @param {import('../../core/World.js').Entity} entity
  * @returns {object}
  */
-export function createCameraAPI(entity) {
+export function createCameraAPI(entity, world, scriptApi) {
   // Per-instance follow state — lives here so stopFollow() can cancel the
   // exact rAF loop follow() started without needing any external registry.
   var _followState = null;
 
   const target = {
+    /** True if this is the camera the game is shown through. */
+    get isMain() { return !!_requireCamera(entity).isMain; },
+
+    /** Switch the game view to this camera: find("Cam2").camera.setMain() */
+    setMain: function () {
+      _requireCamera(entity);
+      setMainCamera(world, entity);
+      if (scriptApi._mainCameraChangedFn) scriptApi._mainCameraChangedFn();
+    },
+
     /** Camera size (zoom level). Default 5 = no zoom. Smaller = zoomed in, larger = zoomed out. */
     get zoom() { return _requireCamera(entity).size; },
     set zoom(v) { _requireCamera(entity).size = Math.max(0.001, v); },

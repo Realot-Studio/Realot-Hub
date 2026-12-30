@@ -329,7 +329,7 @@ export async function runMcpExtraTool(name, a = {}, ctx = {}) {
       const b = cam.getVisibleWorldBounds();
       const x = Number.isFinite(a.x) ? a.x : (b.minX + b.maxX) / 2;
       const y = Number.isFinite(a.y) ? a.y : (b.minY + b.maxY) / 2;
-      const scale = Number.isFinite(a.zoom_percent) ? Math.min(600, Math.max(14, a.zoom_percent)) / 100 : cam.worldContainer.scale.x;
+      const scale = Number.isFinite(a.zoom_percent) ? Math.min(600, Math.max(2.8, a.zoom_percent)) / 100 : cam.worldContainer.scale.x;
       const el = cam.pixiApp.view;
       cam.worldContainer.scale.set(scale);
       cam.worldContainer.x = (el.clientWidth || el.width) / 2 - x * scale;

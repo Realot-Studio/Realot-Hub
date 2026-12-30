@@ -3060,7 +3060,7 @@
   },
   {
     "name": "set_viewport_camera",
-    "description": "Pan/zoom the editor Scene view so a screenshot shows what you want. x/y = world point to center on; zoom_percent 14-600. Does not change the project.",
+    "description": "Pan/zoom the editor Scene view so a screenshot shows what you want. x/y = world point to center on; zoom_percent 2.8-600. Does not change the project.",
     "inputSchema": {
       "type": "object",
       "properties": {

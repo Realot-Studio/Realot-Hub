@@ -247,6 +247,10 @@ export class PoolManager {
   _resolveTemplate(source) {
     if (!source) return null;
     if (typeof source === "object") {
+      if (source.prefabId && !source.components && !source._entity) { // getPrefab() handle
+        const found = getAllPrefabs().find((p) => p.id === source.prefabId);
+        return found ? { data: JSON.parse(JSON.stringify(found.sceneData)), prefabId: found.id } : null;
+      }
       const entity = source._entity || source;
       if (entity && entity.components) return { data: serializeEntity(entity), prefabId: entity.prefabId || null };
       return null;
@@ -274,7 +278,12 @@ export class PoolManager {
    * Returns the pool handle (get, release, prewarm, clear, countActive, countInactive, countAll).
    */
   create(name, options) {
-    const o = options || {};
+    let o = options || {};
+    // pool.create(prefabHandle) — the pool takes the prefab's name.
+    if (name && name.prefabId && !name.components) {
+      o = Object.assign({ source: name }, o);
+      name = name.name;
+    }
     const key = String(name);
     const existing = this.pools.get(key);
     if (existing) return existing.handle(); // creating twice is harmless, like looking it up
@@ -312,11 +321,13 @@ export class PoolManager {
 
   /** pool.get("Name", x, y) — shorthand; pool must exist (or `name` must be a prefab/entity name, in which case it is created on first use). */
   get(name, a, b) {
-    let p = this.pools.get(String(name));
+    const handle = name && name.prefabId ? name : null;
+    const key = String(handle ? handle.name : name);
+    let p = this.pools.get(key);
     if (!p) {
-      const h = this.create(name, {});
+      const h = this.create(handle || key, {});
       if (!h) return null;
-      p = this.pools.get(String(name));
+      p = this.pools.get(key);
     }
     return p.get(a, b);
   }

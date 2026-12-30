@@ -69,6 +69,7 @@ import { NAV_AGENT_2D } from "../components/NavAgent2D.js";
 import { resolveNavAreaIndex, resolveNavAreaMask, resolveNavAreaCosts } from "./NavAPI.js";
 import { CHARACTER_CONTROLLER, ControllerType } from "../components/CharacterController.js";
 import { cloneEntity } from "../scene/SceneSerializer.js";
+import { getPrefab, getAllPrefabs, instantiatePrefab } from "../prefabs/PrefabRegistry.js";
 import { PoolManager } from "../pooling/ObjectPool.js";
 import { createTransformAPI } from "./components/TransformAPI.js";
 import { createSpriteAPI } from "./components/SpriteAPI.js";
@@ -2484,6 +2485,22 @@ class EntityContext {
     return this._isClone;
   }
 
+  /** Name of the prefab this entity belongs to (itself or a parent), or null. */
+  get prefabName() {
+    var entity = this._entity;
+    while (entity) {
+      var record = entity.prefabId ? getPrefab(entity.prefabId) : null;
+      if (record) return record.name;
+      entity = entity.parentId ? this._world.getEntity(entity.parentId) : null;
+    }
+    return null;
+  }
+
+  /** True if this entity is a prefab instance, or a child of one. */
+  get isInPrefab() {
+    return this.prefabName !== null;
+  }
+
   /**
    * True while the mouse cursor is currently over THIS entity's own
    * collider shape — real shape-accurate hit-testing, same as
@@ -2687,7 +2704,7 @@ class EntityContext {
     this.joystick    = entity.hasComponent(JOYSTICK)             ? createJoystickAPI(entity)    : undefined;
     this.rigidbody   = entity.hasComponent(RIGIDBODY_2D)        ? createRigidbodyAPI(entity)   : undefined;
     this.animator    = entity.hasComponent(SPRITE_ANIMATION)    ? createAnimatorAPI(entity)    : undefined;
-    this.camera      = entity.hasComponent(CAMERA)              ? createCameraAPI(entity)      : undefined;
+    this.camera      = entity.hasComponent(CAMERA)              ? createCameraAPI(entity, this._world, this._scriptApi) : undefined;
     this.audio       = entity.hasComponent(AUDIO_SOURCE)        ? createAudioAPI(entity)       : undefined;
     // Movement-type-aware — ControllerAPI.js exposes isGrounded/simulateJump
     // ONLY for Character Controller/Platformer, car tunables ONLY for Car, etc.
@@ -3545,6 +3562,9 @@ export class ScriptAPI {
     // This is what makes `spawn(this)` / `spawn(someFindResult)`
     // possible, instead of being forced through a name that might
     // match more than one entity.
+    if (nameOrTagOrEntity && nameOrTagOrEntity.prefabId) {
+      return this._spawnFromPrefab(nameOrTagOrEntity, opts);
+    }
     var source = (nameOrTagOrEntity && nameOrTagOrEntity._entity)
       ? nameOrTagOrEntity._entity
       : (opts.byTag
@@ -3558,6 +3578,48 @@ export class ScriptAPI {
       return null;
     }
     var entity = cloneEntity(this.world, source, opts);
+    return this.createEntityContext(entity);
+  }
+
+  /**
+   * Returns a handle to a saved prefab. Keep it in a variable and pass it to
+   * spawn() or pool.create()/pool.get().
+   * @param {string} prefabName
+   * @returns {{prefabId:string, name:string}|null}
+   */
+  getPrefab(prefabName) {
+    var wanted = String(prefabName);
+    var prefabs = getAllPrefabs();
+    var record = prefabs.find(function (p) { return p.name === wanted; }) ||
+      prefabs.find(function (p) { return p.name.toLowerCase() === wanted.toLowerCase(); });
+    if (!record) {
+      console.warn("[ScriptAPI] getPrefab('" + wanted + "') — no prefab with that name");
+      return null;
+    }
+    return Object.freeze({ prefabId: record.id, name: record.name });
+  }
+
+  /** spawn() for a getPrefab() handle: builds it even if none is in the scene. */
+  _spawnFromPrefab(handle, opts) {
+    var entity = instantiatePrefab(this.world, handle.prefabId, opts.name);
+    if (!entity) {
+      console.warn("[ScriptAPI] spawn() — prefab '" + handle.name + "' no longer exists");
+      return null;
+    }
+    var t = entity.getComponent(TRANSFORM);
+    if (t) {
+      if (opts.x !== undefined) t.x = opts.x;
+      if (opts.y !== undefined) t.y = opts.y;
+    }
+    syncHierarchy(this.world); // children follow the new position
+    // So onClone() fires and this.isClone is true, as with any spawn().
+    var world = this.world;
+    (function mark(e) {
+      e.__isClone = true;
+      var camera = e.getComponent(CAMERA);
+      if (camera) camera.isMain = false; // a copy never takes over the view
+      world.getChildren(e.id).forEach(mark);
+    })(entity);
     return this.createEntityContext(entity);
   }
 
@@ -4202,6 +4264,10 @@ export class ScriptAPI {
        */
       spawn: function (nameOrTag, opts) {
         return self.spawn(nameOrTag, opts);
+      },
+      /** var Enemy = getPrefab("Enemy"); spawn(Enemy, { x: 100, y: 50 }); */
+      getPrefab: function (prefabName) {
+        return self.getPrefab(prefabName);
       },
       /**
        * Runs `callback` once, after `seconds` of game time — a simple

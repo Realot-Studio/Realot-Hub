@@ -42,6 +42,7 @@ import { CHAT_LOG } from "../../runtime/components/ChatLog.js";
 import { TEXT_INPUT } from "../../runtime/components/TextInput.js";
 import { JOYSTICK } from "../../runtime/components/Joystick.js";
 import { JOINT_2D } from "../../runtime/components/Joint2D.js";
+import { CAMERA } from "../../runtime/components/Camera.js";
 
 /**
  * Same component-type list Inspector.js's "Add Component" button used
@@ -52,6 +53,7 @@ import { JOINT_2D } from "../../runtime/components/Joint2D.js";
  */
 function _computeAvailableToAdd(entity) {
   return [
+    !entity.getComponent(CAMERA) && { name: "Camera", label: "Camera" },
     !entity.getComponent(RIGIDBODY_2D) && { name: "Rigidbody2D", label: "Rigidbody 2D" },
     !entity.getComponent(COLLIDER_2D) && { name: "Collider2D", label: "Collider 2D" },
     !entity.getComponent(JOINT_2D) && { name: "Joint2D", label: "Joint 2D" },

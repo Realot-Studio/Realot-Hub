@@ -1,3 +1,5 @@
+import { TRANSFORM } from "../components/Transform.js";
+import { CAMERA } from "../components/Camera.js";
 /**
  * runtime/core/CameraUtils.js
  *
@@ -150,4 +152,28 @@ export function getCameraWorldRect(camera, transform) {
     right: x + width / 2,
     bottom: y + height / 2,
   };
+}
+
+/** The Main Camera entity, or the first camera if none is marked (e.g. it was destroyed). */
+export function getMainCameraEntity(world) {
+  const cameras = world.query(TRANSFORM, CAMERA);
+  return cameras.find((e) => e.getComponent(CAMERA).isMain) || cameras[0] || null;
+}
+
+/** Makes `entity` the only Main Camera. */
+export function setMainCamera(world, entity) {
+  if (!entity || !entity.getComponent(CAMERA)) return false;
+  for (const other of world.getAllEntities()) {
+    const camera = other.getComponent(CAMERA);
+    if (camera) camera.isMain = other === entity;
+  }
+  return true;
+}
+
+/** Marks a camera as Main if the scene has cameras but none is marked. */
+export function ensureMainCamera(world) {
+  const cameras = world.getAllEntities().filter((e) => e.getComponent(CAMERA));
+  if (cameras.length && !cameras.some((e) => e.getComponent(CAMERA).isMain)) {
+    cameras[0].getComponent(CAMERA).isMain = true;
+  }
 }

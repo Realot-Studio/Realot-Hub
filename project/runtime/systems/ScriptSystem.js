@@ -632,12 +632,16 @@ export class ScriptSystem {
       // a SyntaxError and break existing scripts.
       const poolParam = declaresOwnBinding(source, "pool") ? [] : ["pool"];
 
+      // Same guard as `pool`, so an existing `let getPrefab` still compiles.
+      const prefabParam = declaresOwnBinding(source, "getPrefab") ? [] : ["getPrefab"];
+
       const factory = new Function(
         "findFirst", "findAll", "findWithTag", "findFirstWithTag", "findAllWithTag", "findById", "findInRadius",
         "scene", "physics", "input", "mouse", "touch", "time", "random", "mathx", "smoothstep", "global", "save", "debug",
         "sendMessage", "broadcastMessage", "spawn", "wait", "cancelWait", "repeat", "cancelRepeat", "tween", "cancelTween", "nav",
         "console", "Math", "__ctx",
         ...poolParam,
+        ...prefabParam,
         ...shadowed,
         '"use strict";\n' + source + '\n' +
         rebindLines.join("\n") + "\n" +
@@ -646,6 +650,7 @@ export class ScriptSystem {
         "};\n"
       );
       factory.__hasPoolParam = poolParam.length === 1;
+      factory.__hasPrefabParam = prefabParam.length === 1;
       return factory;
     } catch (err) {
       this._reportError(scriptName, err, "compile");
@@ -794,7 +799,8 @@ export class ScriptSystem {
         g.scene, g.physics, g.input, g.mouse, g.touch, g.time, g.random, g.mathx, g.smoothstep, g.global, g.save, g.debug,
         g.sendMessage, g.broadcastMessage, g.spawn, g.wait, g.cancelWait, g.repeat, g.cancelRepeat, g.tween, g.cancelTween, g.nav,
         console, Math, context,
-        ...(factory.__hasPoolParam ? [g.pool] : [])
+        ...(factory.__hasPoolParam ? [g.pool] : []),
+        ...(factory.__hasPrefabParam ? [g.getPrefab] : [])
       );
 
       if (!this.instances.has(entity.id)) {

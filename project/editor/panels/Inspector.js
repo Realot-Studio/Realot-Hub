@@ -245,6 +245,12 @@ function renderEntityInspector(entity) {
       "Camera",
       "camera",
       row(
+        "Main Camera",
+        '<input type="checkbox" data-field="Camera.isMain" style="accent-color:#2C5D87;margin:0;"' +
+          (camera.isMain ? " checked disabled" : "") +
+          "/>"
+      ) +
+      row(
         "Background",
         '<input type="color" class="color-swatch-input" value="' +
           camera.backgroundColor +
@@ -329,7 +335,8 @@ function renderEntityInspector(entity) {
           "Bar Color",
           '<input type="color" class="color-swatch-input" value="' + camera.barColor +
             '" data-field="Camera.barColor" />'
-        )
+        ) +
+        '<button class="removecomp-btn" data-action="remove-component" data-component="Camera" style="margin-top:6px;">Remove Component</button>'
     );
   }
 

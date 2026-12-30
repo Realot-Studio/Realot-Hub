@@ -84,6 +84,7 @@ import { LIGHT, LightType } from "../../runtime/components/Light.js";
 import { SHADOW_CASTER } from "../../runtime/components/ShadowCaster.js";
 import { STROKE_PATH, StrokePathJointMode, StrokePathCapMode } from "../../runtime/components/StrokePath.js";
 import { getAllSpriteAssets, getAllAudioAssets } from "../../runtime/assets/AssetRegistry.js";
+import { getAllPrefabs } from "../../runtime/prefabs/PrefabRegistry.js";
 import { getSceneList } from "../../runtime/scene/SceneManager.js";
 import { getAllScripts, getScriptSource } from "./ScriptStorage.js";
 import { NAV_API_OPTION_FIELDS } from "../../runtime/scripting/NavAPI.js";
@@ -421,6 +422,8 @@ const ANIMATOR_API = [
 ];
 
 const CAMERA_API = [
+  { label: "setMain()", detail: 'Switch the game view to this camera. E.g. findFirst("Cam2").camera.setMain()', insert: "setMain()", kind: "Method" },
+  { label: "isMain", detail: "True if the game is shown through this camera (read-only)", insert: "isMain", kind: "Property" },
   { label: "zoom", detail: "Camera size/zoom. Default 5 = no zoom. Smaller = zoomed in, larger = zoomed out.", insert: "zoom = ", kind: "Property" },
   { label: "backgroundColor", detail: 'Background/clear color as a hex string, e.g. "#1a1a2e". Changes take effect immediately.', insert: 'backgroundColor = "#', kind: "Property" },
   { label: "shake(intensity, duration)", detail: "Shake the camera. intensity = peak radius in px (default 10), duration = seconds (default 0.3).\n  this.camera.shake(8, 0.5);", insert: "shake(${1:10}, ${2:0.3})", kind: "Method", snippet: true },
@@ -798,6 +801,8 @@ const THIS_SHORTCUTS_BASE = [
   { label: "state", detail: 'State machine — this.state.current, this.state.previous, this.state.change(name). Needs no component; works on every entity.', insert: "state.", kind: "Module" },
   { label: "releaseToPool(delay)", detail: "Return this pooled object to the pool it came from. It is switched off and reused by the next pool.get(). Optional delay in seconds, e.g. this.releaseToPool(2). Fires onDisable().", insert: "releaseToPool(${1})", kind: "Method", snippet: true },
   { label: "isPooled", detail: "True if this object was created by a pool (pool.create / pool.get). Read-only.", insert: "isPooled", kind: "Property" },
+  { label: "isInPrefab", detail: "True if this object is a prefab instance, or a child of one (read-only)", insert: "isInPrefab", kind: "Property" },
+  { label: "prefabName", detail: 'Name of the prefab this object belongs to, or null (read-only). E.g. if (this.prefabName === "Enemy") {}', insert: "prefabName", kind: "Property" },
   { label: "destroy()", detail: "Destroy this entity — removed at end of frame, onDestroy() fires just before removal", insert: "destroy()", kind: "Method" },
   { label: "destroyed", detail: "True once destroy() has been called (read-only)", insert: "destroyed", kind: "Property" },
   { label: "isClone", detail: "True if this entity was created by spawn() at runtime, rather than placed in the scene (read-only)", insert: "isClone", kind: "Property" },
@@ -852,6 +857,7 @@ const THIS_SHORTCUTS_CAR_NAV_AGENT = [
 ];
 
 const GLOBAL_APIS = [
+  { label: "getPrefab(name)", detail: 'Get a saved prefab to keep in a variable, then spawn or pool it. E.g. const Enemy = getPrefab("Enemy"); spawn(Enemy, { x: 100, y: 50 }); or pool.get(Enemy, 100, 50);', insert: 'getPrefab("', kind: "Function" },
   { label: "inspect", detail: "Expose the next variable in the Inspector (like Godot's @export). The type is detected from the value: number, string, boolean, color (\"#rrggbb\"), Vector2 ({ x, y }), array.\n  inspect let speed = 5;", insert: "inspect let ${1:name} = ${2:0};", kind: "Keyword", snippet: true },
   { label: "inspect({ options })", detail: "Inspector variable with options: label, tooltip, min, max, step, slider, options (dropdown), type.\n  inspect({ min: 0, max: 100, slider: true }) let hp = 100;", insert: "inspect({ ${1:min: 0, max: 100} }) let ${2:name} = ${3:0};", kind: "Function", snippet: true },
   { label: "findWithTag(tag)", detail: "Find all entities with a tag. Returns an array of live object contexts.", insert: 'findWithTag("', kind: "Function" },
@@ -1545,6 +1551,9 @@ export function _detectStringContext(lineUntil, textUntilPosition) {
   // Note: bare find( no longer exists as an engine global — removed as a
   // duplicate of findFirst(), so this pattern requires First/All.
   if (new RegExp(`\\b(?:scene\\s*\\.\\s*)?find(?:First|All)\\s*\\(\\s*${q}$`).test(lineUntil)) return "entityName";
+
+  // getPrefab("  → prefab names
+  if (new RegExp(`\\bgetPrefab\\s*\\(\\s*${q}$`).test(lineUntil)) return "prefabName";
 
   // spawn("  (top-level shortcut or this.spawn — clones by name by default)
   if (new RegExp(`\\bspawn\\s*\\(\\s*${q}$`).test(lineUntil)) return "entityName";
@@ -3143,6 +3152,15 @@ function _provideCompletionItemsImpl(monaco, model, position) {
           for (const name of names) {
             suggestions.push(_makeValueCompletion(
               monaco, name, "Scene object", name + '"', range, hasClosingQuote
+            ));
+          }
+          return { suggestions };
+        }
+
+        if (stringCtx === "prefabName") {
+          for (const prefab of getAllPrefabs()) {
+            suggestions.push(_makeValueCompletion(
+              monaco, prefab.name, "Prefab", prefab.name + quoteChar, range, hasClosingQuote
             ));
           }
           return { suggestions };

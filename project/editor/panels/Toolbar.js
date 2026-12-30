@@ -426,6 +426,12 @@ function renderGameObjectMenu() {
     icon("box", 12) +
     "<span>Empty GameObject</span>" +
     "</button>" +
+    '<button class="dropdown-menu-item" data-action="create-camera" style="' +
+    DROPDOWN_ITEM_STYLE +
+    '">' +
+    icon("camera", 12) +
+    "<span>Camera</span>" +
+    "</button>" +
     '<div class="dropdown-submenu-wrap" style="position:relative;">' +
     '<button class="dropdown-menu-item" data-action="toggle-submenu" data-submenu="Light" style="' +
     DROPDOWN_ITEM_STYLE +

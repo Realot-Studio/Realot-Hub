@@ -283,6 +283,11 @@ export function cloneEntity(world, source, overrides) {
     }
   }
   cloneChildren(world, source, entity);
+  // A spawned camera never takes over the view; use camera.setMain() for that.
+  for (const copy of [entity, ...world.getDescendants(entity.id)]) {
+    const camera = copy.getComponent("Camera");
+    if (camera) camera.isMain = false;
+  }
   // Children follow if the clone was placed somewhere else.
   syncHierarchy(world);
   // Flag so ScriptSystem's incremental init (_initNewInstances) knows to

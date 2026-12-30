@@ -15,6 +15,7 @@
  *    TransformGizmo.js) and click-to-select on rendered sprites
  */
 
+import { ensureMainCamera } from "../../runtime/core/CameraUtils.js";
 import { syncHierarchy } from "../../runtime/core/Hierarchy.js";
 import { createGame } from "../../runtime/index.js";
 import { ViewportCamera } from "./ViewportCamera.js";
@@ -70,6 +71,7 @@ const EMPTY_ENTITY_HIT_HALF_EXTENT = 24;
 let pixiApp = null;
 let viewportCamera = null;
 let gridContainer = null;
+let updateGridForZoom = null;
 let gizmoContainer = null;
 let selectionOutlineGfx = null;
 let boxSelectGfx = null; // marquee rectangle drawn during a box-select drag, see _boxSelectState
@@ -584,7 +586,7 @@ function createViewport(mount, render) {
   pixiApp.stage.addChild(audioListenerGizmoContainer); // ear icons/hearing radius, same layer
   pixiApp.stage.addChild(gizmoContainer); // selection/transform gizmo above everything
   pixiApp.stage.sortableChildren = true;
-  drawSceneGrid(gridContainer);
+  updateGridForZoom = drawSceneGrid(gridContainer);
 
   transformGizmo = new TransformGizmo(gizmoContainer);
   polygonColliderGizmo = new PolygonColliderGizmo(gizmoContainer);
@@ -595,6 +597,7 @@ function createViewport(mount, render) {
 
   viewportCamera = new ViewportCamera(pixiApp, pixiApp.stage);
   viewportCamera.onZoomChange((percent) => {
+    updateGridForZoom?.(percent / 100);
     const el = document.getElementById("zoom-label");
     if (el) el.textContent = percent + "%";
   });
@@ -1804,6 +1807,7 @@ function syncSpriteRender() {
  */
 function syncBackgroundColor() {
   if (!pixiApp || !editorState.world) return;
+  ensureMainCamera(editorState.world); // after deleting/removing the main one
   const cameraEntity = editorState.world.query(TRANSFORM, CAMERA).find((e) => e.getComponent(CAMERA).isMain);
   const color = cameraEntity ? cameraEntity.getComponent(CAMERA).backgroundColor : "#282828";
   RenderSystem.applyBackgroundColor(pixiApp, color);
