@@ -164,6 +164,9 @@ export class CharacterController {
     // the same one-shot request pattern Rigidbody2D's pendingForceX/Y
     // uses. Plain data (RULES.txt section 4), not a function/callback.
     requestJump = false,
+    // One-shot, set by this.controller.allowAirJump(): permits one jump
+    // even when airborne with no jumps left. Cleared on use or landing.
+    airJumpAllowed = false,
 
     // Set (transiently, for one ControllerSystem update) by
     // this.controller.simulateMove(x, y) (see scripting/components/
@@ -263,6 +266,7 @@ export class CharacterController {
     this.patrolAxis = patrolAxis;
 
     this.requestJump = requestJump;
+    this.airJumpAllowed = airJumpAllowed;
     this.requestMoveX = requestMoveX;
     this.requestMoveY = requestMoveY;
     this.requestThrottle = requestThrottle;

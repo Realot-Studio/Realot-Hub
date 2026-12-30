@@ -163,7 +163,7 @@ const ENGINE_MEMBERS = [
   // matches regardless of which object precedes the dot, so
   // this.controller.gravityScale gets the same highlighting for free.
   "controllerType", "moveSpeed", "acceleration", "airControl", "useGravity",
-  "useDefaultInput", "simulateMove", "simulateJump", "canJump", "jumpForce",
+  "useDefaultInput", "simulateMove", "simulateJump", "allowAirJump", "canJump", "jumpForce",
   "maxJumps", "maxSpeed", "turnSpeed", "brakeForce", "driftFactor", "driveTowardArriveDistance",
   "simulateDrive", "simulateDriveJoystick", "simulateDriveToward",
   "followDistance", "followSpeed", "targetName",

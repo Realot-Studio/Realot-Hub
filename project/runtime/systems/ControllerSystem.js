@@ -314,7 +314,7 @@ export class ControllerSystem extends System {
       // jump while maxJumps still has capacity. Once the available mid-air
       // jumps are consumed, an extra press is ignored rather than queued for
       // a later landing.
-      if (!jumpHasLaunched || bufferedJumpsUsed < controller.maxJumps) {
+      if (!jumpHasLaunched || bufferedJumpsUsed < controller.maxJumps || controller.airJumpAllowed) {
         this._jumpBuffer.set(entityId, ControllerSystem.JUMP_BUFFER_SECONDS);
       }
     }
@@ -479,11 +479,14 @@ export class ControllerSystem extends System {
     if (grounded && airTime >= ControllerSystem.JUMP_MIN_AIR_TIME_SECONDS) {
       this._jumpsUsed.set(entityId, 0);
       this._jumpHasLaunched.set(entityId, false);
+      controller.airJumpAllowed = false;
     }
 
     if (controller.canJump && bufferedJump) {
       const jumpsUsed = this._jumpsUsed.get(entityId) || 0;
-      if ((grounded || jumpsUsed < controller.maxJumps) && jumpsUsed < controller.maxJumps) {
+      const hasNormalJump = jumpsUsed < controller.maxJumps;
+      if (hasNormalJump || controller.airJumpAllowed) {
+        if (!hasNormalJump) controller.airJumpAllowed = false; // spend the allowance
         rigidbody.driveVelocityY = -controller.jumpForce; // negative = up (this engine is Y-down)
         this._jumpsUsed.set(entityId, jumpsUsed + 1);
         this._jumpHasLaunched.set(entityId, true);
@@ -517,7 +520,7 @@ export class ControllerSystem extends System {
     if (jumpPressed) {
       const bufferedJumpsUsed = this._jumpsUsed.get(entityId) || 0;
       const jumpHasLaunched = this._jumpHasLaunched.get(entityId) || false;
-      if (!jumpHasLaunched || bufferedJumpsUsed < controller.maxJumps) {
+      if (!jumpHasLaunched || bufferedJumpsUsed < controller.maxJumps || controller.airJumpAllowed) {
         this._jumpBuffer.set(entityId, ControllerSystem.JUMP_BUFFER_SECONDS);
       }
     }
@@ -620,6 +623,7 @@ export class ControllerSystem extends System {
       const jumpsUsed = this._jumpsUsed.get(entityId) || 0;
       if (jumpsUsed > 0) this._jumpsUsed.set(entityId, 0);
       this._jumpHasLaunched.set(entityId, false);
+      controller.airJumpAllowed = false;
     }
     this._jumpAirTime.set(entityId, airTime + dt);
 
@@ -642,7 +646,9 @@ export class ControllerSystem extends System {
 
     if (controller.canJump && bufferedJump) {
       const jumpsUsed = this._jumpsUsed.get(entityId) || 0;
-      if ((grounded || jumpsUsed < controller.maxJumps) && jumpsUsed < controller.maxJumps) {
+      const hasNormalJump = jumpsUsed < controller.maxJumps;
+      if (hasNormalJump || controller.airJumpAllowed) {
+        if (!hasNormalJump) controller.airJumpAllowed = false; // spend the allowance
         vy = -controller.jumpForce;
         this._jumpsUsed.set(entityId, jumpsUsed + 1);
         this._jumpHasLaunched.set(entityId, true);

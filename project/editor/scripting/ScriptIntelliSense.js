@@ -366,6 +366,7 @@ const CONTROLLER_API_JUMPABLE = CONTROLLER_API_WALK_COMMON.concat([
   { label: "canJump", detail: "Whether jump is enabled", insert: "canJump = ", kind: "Property" },
   { label: "jumpForce", detail: "Upward velocity applied on jump (px/s)", insert: "jumpForce = ", kind: "Property" },
   { label: "maxJumps", detail: "1 = no double jump, 2 = double jump, etc.", insert: "maxJumps = ", kind: "Property" },
+  { label: "allowAirJump()", detail: "Allow one extra jump even in mid-air. Used up by that jump, or cleared on landing. E.g. this.controller.allowAirJump()", insert: "allowAirJump()", kind: "Method" },
   { label: "simulateJump()", detail: "Trigger a jump from script, same as pressing Space — respects canJump/maxJumps", insert: "simulateJump()", kind: "Method" },
 ]);
 const CONTROLLER_API_CHARACTER = CONTROLLER_API_JUMPABLE;

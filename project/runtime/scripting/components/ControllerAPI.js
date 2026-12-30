@@ -354,6 +354,10 @@ function _createWalkAPI(entity, canJump) {
         set: function (v) { var c = _cc(entity); if (c) c.maxJumps = v; },
         enumerable: true,
       },
+      allowAirJump: {
+        value: function () { var c = _cc(entity); if (c) c.airJumpAllowed = true; },
+        enumerable: true,
+      },
       simulateJump: {
         value: function () { _simulateJump(entity); },
         enumerable: true,
@@ -500,7 +504,7 @@ const ALL_KNOWN_MEMBERS = new Set([
   "controllerType",
   "moveSpeed", "acceleration", "airControl", "useGravity", "gravityScale", "useDefaultInput", "simulateMove",
   "isGrounded", "isOnCeiling", "isOnWall", "isOnSlope", "groundAngle",
-  "canJump", "jumpForce", "maxJumps", "simulateJump",
+  "canJump", "jumpForce", "maxJumps", "simulateJump", "allowAirJump",
   "maxSpeed", "brakeForce", "turnSpeed", "driftFactor", "driveTowardArriveDistance", "simulateDrive", "simulateDriveJoystick", "simulateDriveToward",
   "targetName", "followSpeed", "followDistance",
   "patrolDistance", "patrolMode", "patrolAxis", "facingDirection", "flipDirection",
@@ -516,7 +520,7 @@ const ALL_KNOWN_MEMBERS = new Set([
 // at a movement type that supports it.
 function _whyFor(member) {
   if (member === "canJump" || member === "jumpForce" || member === "maxJumps" ||
-      member === "simulateJump") return JUMP_WHY;
+      member === "simulateJump" || member === "allowAirJump") return JUMP_WHY;
   if (member === "maxSpeed" || member === "brakeForce" || member === "turnSpeed" || member === "driftFactor" || member === "driveTowardArriveDistance" || member === "simulateDrive" || member === "simulateDriveJoystick" || member === "simulateDriveToward") return CAR_ONLY_WHY;
   if (member === "targetName" || member === "followSpeed" || member === "followDistance") return FOLLOW_ONLY_WHY;
   if (member === "patrolDistance" || member === "patrolMode" || member === "patrolAxis" || member === "facingDirection" || member === "flipDirection") return PATROL_ONLY_WHY;
